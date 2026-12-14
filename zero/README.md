@@ -17,3 +17,14 @@ python zero/run.py runs-zero/az01 --parent runs-zero/warm.pt
 - 通过 FP16、卷积与归一化层融合、CUDA Graphs 在多盘间合并推理。PyTorch 使用 BF16 混合精度、AdamW、随机八种旋转镜像增强和整局切分。目标为根访问分布交叉熵加胜负均方误差。触及上限的局不用于拟合。验证指标依次为策略交叉熵和价值均方误差。旧数据参与回放时，验证集仅衡量当前轮，跨轮比较请看对弈。
 - 每轮保存独立权重、优化器、经验和棋谱。通过 --parent、--optimizer 和 --replay 指定上轮权重、优化器和一个或多个 samples.npz。固定 G14 使用原有束搜索与预算 96。新模型评测关闭噪声，取访问次数最多的行动。第一对标准开局，后续各对共用随机移动开局，交换先后手。偶数索引由新模型先手。未决局面积记为 [0,0]，单独统计。小样本对局仅作筛查。
 - `python zero/publish.py runs-zero/az01` 会在 main 提交该轮摘要、推送 GitHub、发布预发行附件并核对 SHA-256。需要 git 和 gh 登录，先单独提交代码更改。训练发布不更换浏览器正式版本。
+
+## 连续迭代
+
+第二轮起在根节点先检查是否有一步必胜封口，叶子编码使用 OpenMP，整盘自战均以温度 1 采样。首轮在前 12 回合后使用温度 1/3。已有前序训练目录可以按顺序执行以下命令。发布模式下每一轮都会先推送指标并校验附件，成功后才开始下一轮。中断时重新执行同一条命令可复用完整结果。去掉 --publish 则仅在本地运行。
+
+```powershell
+python zero/iterate.py 2 --rounds 1 --publish
+python zero/iterate.py 3 --rounds 2 --window 3 --publish
+```
+
+默认每轮新生成 256 局，单步 32 次模拟，每局最多 220 回合，最近三轮经验联合拟合 3 个 epoch。通过 --games、--sims、--limit、--epochs、--pairs、--eval-sims 调整预算。检查点下载后按轮次分别放在 runs-zero/az01、runs-zero/az02 等目录。训练沿用上轮权重和优化器。推理权重与经验库不混入 Git 历史。

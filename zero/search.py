@@ -89,9 +89,8 @@ def selfplay(model, games, sims, seed, limit):
     while len(b):
         ids, pi, _ = search(b, predictor, sims, rng)
         samples.append((b.copy(), pi, side_ids))
-        # Retain some exploration late in the game to escape reversible cycles.
-        weights = np.where(turns[side_ids, None] < 12, pi, pi**3)
-        cdf = weights.cumsum(1)
+        # Temperature 1 throughout training to escape reversible cycles.
+        cdf = pi.cumsum(1)
         index = (cdf <= rng.random((len(b), 1))*cdf[:, -1:]).sum(1)
         moves = ids[np.arange(len(b)), index]
         for g, m in zip(side_ids, moves):
@@ -110,5 +109,5 @@ def selfplay(model, games, sims, seed, limit):
     z = np.sign(areas[:, 0] - areas[:, 1])[groups]*(1 - 2*b[:, 227].astype(np.int32))
     info = dict(games=games, completed=int((areas[:, 0] > 0).sum()), actions=steps,
                 samples=int(finished.sum()), seconds=time.monotonic()-t, sims=sims, seed=seed,
-                limit=limit, areas=areas.tolist())
+                limit=limit, temperature=1, areas=areas.tolist())
     return (b[finished], pi[finished], z[finished].astype(np.float32), groups[finished]), info, records

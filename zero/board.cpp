@@ -104,6 +104,19 @@ struct Node {
     Edge edges[A];
     int visits = 0;
     float value;
+    int win = -1;
+
+    // A proved one-action win needs no further exploration at the root.
+    void solve(const Board &b) {
+        for (int i = 4; i < 20; ++i) if (edges[i].move >= 0) {
+            Board next = b;
+            next.step(edges[i].move);
+            if (next.area[b.t] > next.area[b.t^1]) {
+                win = i;
+                break;
+            }
+        }
+    }
 
     void expand(const Board &b, const float *logits, const float *noise) {
         float peak = -1e30f, total = 0, mass = 0;
@@ -122,6 +135,7 @@ struct Node {
         }
     }
     Edge &select(float cpuct) {
+        if (win >= 0) return edges[win];
         float scale = cpuct * std::sqrt(float(1 + visits++));
         float best = -1e30f;
         int action = 20;
@@ -168,11 +182,12 @@ API Tree *begin_search(int n, int sims, const Board *boards, const float *pred,
         tree.root = boards[i];
         tree.nodes.reserve(sims+1);
         tree.nodes.emplace_back().expand(tree.root, pred+i*(A+1), noise ? noise+i*A : nullptr);
+        tree.nodes.front().solve(tree.root);
     }
     return trees;
 }
 API int leaves(Tree *trees, int n, float cpuct, U *features) {
-    int count = 0;
+    #pragma omp parallel for num_threads(4) if(n >= 64)
     for (int i = 0; i < n; ++i) {
         auto &tree = trees[i];
         tree.descend(cpuct);
@@ -180,7 +195,12 @@ API int leaves(Tree *trees, int n, float cpuct, U *features) {
         if (b.area[0]) {
             int diff = b.area[b.t] - b.area[1-b.t];
             tree.backup((diff > 0) - (diff < 0));
-        } else b.encode(features + F * count++);
+        } else b.encode(features + F * i);
+    }
+    int count = 0;
+    for (int i = 0; i < n; ++i) if (!trees[i].leaf.area[0]) {
+        if (count != i) memcpy(features + F*count, features + F*i, F);
+        ++count;
     }
     return count;
 }

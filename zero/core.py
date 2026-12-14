@@ -16,7 +16,7 @@ src = Path(__file__).with_name('board.cpp')
 digest = hashlib.sha256(src.read_bytes()).hexdigest()[:12]
 lib = CACHE / (digest + ('.dll' if sys.platform == 'win32' else '.so'))
 if not lib.exists():
-    subprocess.run(['g++', '-std=c++17', '-O3', '-shared', str(src), '-o', str(lib)] +
+    subprocess.run(['g++', '-std=c++17', '-O3', '-fopenmp', '-shared', str(src), '-o', str(lib)] +
                    (['-static'] if sys.platform == 'win32' else ['-fPIC']), check=True)
 native = ct.CDLL(str(lib))
 
