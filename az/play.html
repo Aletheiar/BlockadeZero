@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BlockadeZero · 人机对弈</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f1e8;color:#202f36;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+header,main,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:19px 5vw;border-bottom:1px solid #d3d3c6}
+header b{font:800 22px system-ui;letter-spacing:-1px}
+header i{background:#19353e;color:#fcd16b;font:700 15px monospace;padding:4px 8px;margin-right:10px}
+small{font:600 12px monospace;letter-spacing:1px;color:#506565}
+main{margin:32px auto;padding:0 4vw;justify-content:center;gap:4vw}
+section{width:min(76vh,57vw,840px)}
+canvas{width:100%;display:block;border-radius:14px;touch-action:manipulation;cursor:pointer;background:#19353e;box-shadow:0 10px 24px #192c3320}
+aside{width:300px}
+h1{font-size:30px;margin:10px 0}
+p{color:#53686b;margin:12px 0;line-height:1.8}
+button,select{font:inherit;cursor:pointer;color:inherit;border:1px solid #c7cbbb;border-radius:9px;background:#fcfcf7;padding:11px;flex:1;min-width:0}
+button:hover{filter:brightness(.94)}
+button:disabled{opacity:.45;cursor:default}
+#finish{flex:1.6;background:#19353e;color:white}
+#energy{display:flex;gap:6px;margin:12px 0 20px}
+#energy i{height:7px;border-radius:6px;flex:1;background:#dadcd2}
+#energy .active{background:#009586}
+#message{min-height:54px}
+hr{margin:24px 0;border:0;border-bottom:1px solid #c7cbbb}
+details{margin-top:24px;font-size:14px}
+summary{cursor:pointer;font-weight:600}
+.legend{font-size:13px;color:#53686b;display:flex;gap:18px;justify-content:center;margin-top:16px}
+@media(max-width:800px){
+main{flex-direction:column;margin:16px auto}section,aside{width:min(92vw,65vh)}
+header b{font-size:18px}header small{font-size:10px}h1{font-size:23px}
+hr{margin:14px 0}#message{min-height:0}
+}
+</style>
+<header><b><i>BZ</i>BlockadeZero</b><small>15 × 15　/　GEN {{GEN}}</small></header>
+<main>
+<section>
+<canvas id="board" width="1500" height="1500" aria-label="封锁棋盘"></canvas>
+<div class="legend"><span>● 圆点可移动</span><span>┄ 虚线可筑墙</span><span>━ 实线为永久墙</span></div>
+</section>
+<aside>
+<small id="turn"></small>
+<h1 id="title"></h1>
+<div id="energy"></div>
+<div class="row"><button id="undo">撤销</button><button id="finish">结束回合</button></div>
+<p id="message" aria-live="polite"></p>
+<hr>
+<div class="row"><select id="side" aria-label="执子"><option value="0">我执 A 先手</option><option value="1">我执 B 后手</option></select><button id="restart">重新开始</button></div>
+<details open><summary>如何获胜</summary>
+<p>每回合最多 5 步，移动或筑一面墙各用 1 步。可以提前结束。你能在自己和无墙相邻格的周围筑墙。</p>
+<p>当双方被墙隔开，能到达的格子更多的一方获胜。无人区不计分。离线练习不限时。</p>
+</details>
+</aside>
+</main>
+<script>
+'use strict';
+/*RULES*/
+const source=/*WORKER*/;
+const $=id=>document.getElementById(id), board=$('board'), ctx=board.getContext('2d');
+const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
+const colors=['#72e2c8','#ffb169'];
+let s,t,human,stack,history,worker,hover=-1;
+const point=i=>[50+(i%15)*100,50+Math.floor(i/15)*100];
+function dot(i,r,color) {
+  ctx.fillStyle=color; ctx.beginPath(); ctx.arc(...point(i),r,0,Math.PI*2); ctx.fill();
+}
+function wall(id,solid) {
+  const cell=(id-225)>>1, vertical=id%2===1, [x,y]=point(cell);
+  ctx.strokeStyle=solid?'#fff7da':id===hover?'#fff':'#ffce62';
+  ctx.lineWidth=solid?12:id===hover?11:7;
+  ctx.setLineDash(solid||id===hover?[]:[12,8]);ctx.beginPath();
+  if(vertical){ctx.moveTo(x+50,y-42);ctx.lineTo(x+50,y+42);}
+  else{ctx.moveTo(x-42,y+50);ctx.lineTo(x+42,y+50);}
+  ctx.stroke();ctx.setLineDash([]);
+}
+function mine(){return !s.end&&human===t;}
+function draw() {
+  ctx.clearRect(0,0,1500,1500);
+  for(let i=0;i<225;i++) {
+    const [x,y]=point(i);
+    ctx.fillStyle=(i%2?'#274852':'#25444d');
+    ctx.fillRect(x-47,y-47,94,94);
+  }
+  for(let i=225;i<s.w.length;i++) if(s.w[i]) wall(i,true);
+  if(mine()&&stack.length<5) for(const m of legal(s,t)) {
+    if(m>=225) wall(m,false); else dot(m,hover===m?22:13,colors[t]);
+  }
+  for(let i=0;i<2;i++) {
+    dot(s.p[i],36,colors[i]);
+    ctx.font='bold 44px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#19353e';
+    ctx.fillText('AB'[i],...point(s.p[i]));
+  }
+  $('turn').textContent='回合 '+history.length+'　/　你执 '+'AB'[human];
+  $('title').textContent=s.end?(s.end[0]===s.end[1]?'平局':s.end[human]>s.end[1-human]?'你赢了':'电脑获胜'):
+    mine()?'你的回合':'电脑行动中…';
+  $('message').textContent=s.end?'可达面积　A '+s.end[0]+'　·　B '+s.end[1]:
+    mine()?(stack.length===5?'行动力已用完，请结束回合。':'点击圆点移动，或点击金色虚线筑墙。'):'电脑正在搜索走法，请稍候。';
+  $('energy').innerHTML=Array.from({length:5},(_,i)=>i<5-stack.length?'<i class="active"></i>':'<i></i>').join('');
+  $('undo').disabled=!mine()||!stack.length;
+  $('finish').disabled=!mine();
+}
+function apply(m) {
+  if(s.end||stack.length===5||!legal(s,t).includes(m)) throw Error('Invalid action');
+  stack.push(s);s=step(s,t,m);hover=-1;draw();
+}
+function next() {
+  t=1-t;stack=[];history.push(stamp(s,t));draw();
+  if(!mine()) worker.postMessage({s,t,history});
+}
+function reset() {
+  worker?.terminate();
+  worker=new Worker(url);
+  const current=worker;
+  worker.onerror=()=>{$('message').textContent='计算失败，请重新开始。';};
+  worker.onmessage=({data})=>{
+    function tick(){
+      if(worker!==current||s.end) return;
+      if(!data.length) return next();
+      apply(data.shift());setTimeout(tick,260);
+    }
+    tick();
+  };
+  human=Number($('side').value);s=init();t=1;history=[];hover=-1;next();
+}
+function hit(event) {
+  if(!mine()||stack.length>=5) return -1;
+  const r=board.getBoundingClientRect(),x=(event.clientX-r.left)*15/r.width,y=(event.clientY-r.top)*15/r.height;
+  const i=Math.floor(x)+15*Math.floor(y),dx=x%1-.5,dy=y%1-.5;
+  const j=i+(Math.abs(dx)>Math.abs(dy)?Math.sign(dx):15*Math.sign(dy));
+  if(Math.max(Math.abs(dx),Math.abs(dy))>=.31 && (j<0||j>=225||Math.abs(j%15-i%15)>1)) return -1;
+  const m=Math.max(Math.abs(dx),Math.abs(dy))<.31?i:edge(i,j);
+  return legal(s,t).includes(m)?m:-1;
+}
+board.onpointermove=ev=>{const m=hit(ev);if(m!==hover){hover=m;draw();}};
+board.onpointerleave=()=>{hover=-1;draw();};
+board.onclick=ev=>{const m=hit(ev);if(m>=0)apply(m);};
+$('finish').onclick=next;
+$('undo').onclick=()=>{s=stack.pop();draw();};
+$('restart').onclick=reset;
+reset();
+</script></html>

@@ -197,7 +197,10 @@ function createAgent(game, weights, random = Math.random) {
     let sum=0;
     for(const z of options) sum+=z.p=Math.exp(z.logit-max);
     for(const z of options) z.p/=sum;
-    return node.value=Math.tanh(weights?network(weights.value,base):score(base)*0.65);
+    const hint=score(base)*0.65;
+    return node.value=Math.tanh(weights
+      ? network(weights.value,base)+(weights.valueHint??0)*hint
+      : hint);
   }
   function simulate(node) {
     if(node.solved!==undefined) return node.solved;
@@ -236,13 +239,14 @@ function createAgent(game, weights, random = Math.random) {
       choice=options.find((_,i)=>(r-=mass[i])<0)||choice;
     }
     if(guard) {
-      const safe=options.find(z=>z.s.end||!(capture(z.s,1-t)||cuts(z.s,1-t)?.score>0));
+      const isSafe=z=>z.s.end||!(capture(z.s,1-t)||cuts(z.s,1-t)?.score>0);
+      const safe=noise&&isSafe(choice)?choice:options.find(isSafe);
       if(safe) choice=safe;
       if(fallback && (!safe||choice.sum<0)) return {path:fallback.path};
     }
     return {path:choice.pathIn,base:root.base,value:root.value,
       rows:options.map(z=>[z.input,z.prior,z.n/sims])};
   }
-  return {search,features,network,propose};
+  return {search,features,network,propose,score};
 }
 if(typeof module!=='undefined') module.exports=createAgent;

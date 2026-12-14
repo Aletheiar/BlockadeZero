@@ -19,11 +19,12 @@ class Model(nn.Module):
                                  nn.ReLU(), nn.Linear(16, 1))
         self.policy, self.value = head(53), head(24)
 
-    def export(self, file, generation):
+    def export(self, file, generation, guard):
         def layers(head):
             return [dict(w=m.weight.detach().flatten().tolist(), b=m.bias.detach().tolist())
                     for m in head if isinstance(m, nn.Linear)]
-        dump(file, dict(generation=generation, policy=layers(self.policy), value=layers(self.value)))
+        dump(file, dict(generation=generation, valueHint=0.55 if guard else 0,
+                        policy=layers(self.policy), value=layers(self.value)))
 
 def dump(path, obj):
     path.write_text(json.dumps(obj, separators=(',', ':'), allow_nan=False), encoding='utf-8')
@@ -67,8 +68,11 @@ def main():
                               seed=712000, epochs=5, buffer=3, batch=192).items():
         p.add_argument('--'+name, type=int, default=default)
     p.add_argument('--out', type=Path, default=Path('runs'))
+    p.add_argument('--guard-from', type=int, default=9,
+                   help='First generation to train with tactical defense and blended value targets')
     args = p.parse_args()
-    if min(args.games, args.workers, args.sims, args.limit, args.epochs, args.buffer, args.batch)<1 or args.games<2:
+    if min(args.rounds, args.games, args.workers, args.sims, args.limit, args.epochs, args.buffer,
+           args.batch, args.guard_from)<1 or args.games<2:
         p.error('positive parameters and at least 2 games required')
     torch.set_num_threads(4)
     torch.manual_seed(args.seed)
@@ -79,23 +83,29 @@ def main():
     for r in range(1, args.rounds+1):
         d = folder(r)
         d.mkdir(parents=True, exist_ok=True)
+        guard = r >= args.guard_from
+        if (d/'games.json').exists():
+            saved = json.loads((d/'config.json').read_text())
+            if saved.get('guard', False) != guard:
+                p.error('guard schedule changed, use a new --out directory')
         ckpt = d/'train.pt'
         if ckpt.exists():
             state = torch.load(ckpt, weights_only=True, map_location='cpu')
             model.load_state_dict(state['model'])
             opt.load_state_dict(state['opt'])
             torch.set_rng_state(state['rng'])
-            model.export(d/'model.json', r)
+            model.export(d/'model.json', r, guard)
             continue
         start = time.time()
         if not (d/'games.json').exists():
             cfg = dict(opponent='self', out=str(d), seed=args.seed+(r-1)*10000,
                        games=args.games, workers=args.workers, sims=args.sims, limit=args.limit,
-                       model=str(folder(r-1)/'model.json') if r>1 else None)
+                       model=str(folder(r-1)/'model.json') if r>1 else None, guard=guard)
             dump(d/'config.json', cfg)
             result = subprocess.check_output(['node', str(HERE/'matches.js'), str(d/'config.json')],text=True)
             print('selfplay', r, result.strip(),flush=True)
-        (x,z),(xv,zv) = read_samples([folder(i) for i in range(max(1,r-args.buffer+1), r+1)])
+        first = max(args.guard_from if guard else 1, r-args.buffer+1)
+        (x,z),(xv,zv) = read_samples([folder(i) for i in range(first, r+1)])
         def validate():
             with torch.no_grad():
                 return [round(v.item(), 5) for v in losses(model,xv,zv)]
@@ -109,7 +119,7 @@ def main():
                 opt.step()
         after = validate()
         assert np.isfinite(after).all()
-        model.export(d/'model.json', r)
+        model.export(d/'model.json', r, guard)
         metrics = dict(round=r,train=len(x),validation=len(xv),before_kl_mse=before,
                        after_kl_mse=after,seconds=round(time.time()-start,2),
                        epochs=args.epochs,batch=args.batch,buffer=args.buffer)

@@ -35,9 +35,9 @@ function play(cfg,index,weights) {
     const t=k%2;
     let seq;
     if(training) {
-      const z=bot.search(s,t,{history,noise:true,sims:cfg.sims,temperature:k<16?1:0.75});
+      const z=bot.search(s,t,{history,noise:true,guard:cfg.guard,sims:cfg.sims,temperature:k<16?1:0.75});
       seq=z.path;
-      if(z.rows) samples.push({t,rows:z.rows});
+      if(z.rows) samples.push({t,rows:z.rows,turn:k,influence:Math.tanh(bot.score(z.base))});
     } else if(k<cfg.opening) {
       seq=choose(s,t,open,true);
     } else if(t===side) {
@@ -65,9 +65,13 @@ function play(cfg,index,weights) {
     const size=samples.reduce((a,b)=>a+2+55*b.rows.length,0);
     const flat=new Float32Array(size);
     let pos=0;
-    for(const {rows,t} of samples) {
+    for(let i=0;i<samples.length;i++) {
+      const {rows,t,turn}=samples[i];
       flat[pos++]=rows.length;
-      flat[pos++]=result*(1-2*t);
+      const future=samples[i+2];
+      const target=result*(1-2*t);
+      const blend=cfg.guard && future && future.turn===turn+2 ? 0.4 : 0;
+      flat[pos++]=target*(1-blend)+blend*(future?.influence||0);
       for(const [x,prior,p] of rows) {
         flat.set(x,pos);pos+=x.length;
         flat[pos++]=prior;flat[pos++]=p;

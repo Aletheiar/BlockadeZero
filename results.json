@@ -1,0 +1,519 @@
+{
+  "rounds": [
+    {
+      "round": 1,
+      "games": 96,
+      "sims": 24,
+      "seed": 712000,
+      "guard": false,
+      "epochs": 5,
+      "samples": 3072,
+      "separated": 90,
+      "limit": 6,
+      "heldOut": 373,
+      "policyKL": 0.30017,
+      "valueMSE": 0.99316
+    },
+    {
+      "round": 2,
+      "games": 160,
+      "sims": 32,
+      "seed": 722000,
+      "guard": false,
+      "epochs": 5,
+      "samples": 3890,
+      "separated": 156,
+      "limit": 4,
+      "heldOut": 861,
+      "policyKL": 0.25453,
+      "valueMSE": 0.84717
+    },
+    {
+      "round": 3,
+      "games": 160,
+      "sims": 32,
+      "seed": 732000,
+      "guard": false,
+      "epochs": 5,
+      "samples": 4478,
+      "separated": 154,
+      "limit": 6,
+      "heldOut": 1287,
+      "policyKL": 0.26066,
+      "valueMSE": 0.86961
+    },
+    {
+      "round": 4,
+      "games": 160,
+      "sims": 32,
+      "seed": 742000,
+      "guard": false,
+      "epochs": 5,
+      "samples": 3943,
+      "separated": 156,
+      "limit": 4,
+      "heldOut": 1298,
+      "policyKL": 0.24532,
+      "valueMSE": 0.79955
+    },
+    {
+      "round": 5,
+      "games": 160,
+      "sims": 32,
+      "seed": 752000,
+      "guard": false,
+      "epochs": 5,
+      "samples": 3998,
+      "separated": 156,
+      "limit": 4,
+      "heldOut": 1207,
+      "policyKL": 0.24687,
+      "valueMSE": 0.84034
+    },
+    {
+      "round": 6,
+      "games": 160,
+      "sims": 32,
+      "seed": 762000,
+      "guard": false,
+      "epochs": 5,
+      "samples": 4283,
+      "separated": 154,
+      "limit": 6,
+      "heldOut": 1144,
+      "policyKL": 0.22909,
+      "valueMSE": 0.85951
+    },
+    {
+      "round": 7,
+      "games": 160,
+      "sims": 32,
+      "seed": 772000,
+      "guard": false,
+      "epochs": 5,
+      "samples": 3825,
+      "separated": 158,
+      "limit": 2,
+      "heldOut": 975,
+      "policyKL": 0.22277,
+      "valueMSE": 0.92769
+    },
+    {
+      "round": 8,
+      "games": 160,
+      "sims": 32,
+      "seed": 782000,
+      "guard": false,
+      "epochs": 5,
+      "samples": 4022,
+      "separated": 157,
+      "limit": 3,
+      "heldOut": 874,
+      "policyKL": 0.22504,
+      "valueMSE": 0.94095
+    },
+    {
+      "round": 9,
+      "games": 96,
+      "sims": 40,
+      "seed": 792000,
+      "guard": true,
+      "epochs": 4,
+      "samples": 8098,
+      "separated": 31,
+      "limit": 65,
+      "heldOut": 893,
+      "policyKL": 0.20505,
+      "valueMSE": 0.09628
+    },
+    {
+      "round": 10,
+      "games": 96,
+      "sims": 40,
+      "seed": 802000,
+      "guard": true,
+      "epochs": 4,
+      "samples": 7726,
+      "separated": 30,
+      "limit": 66,
+      "heldOut": 1662,
+      "policyKL": 0.19257,
+      "valueMSE": 0.05481
+    },
+    {
+      "round": 11,
+      "games": 96,
+      "sims": 40,
+      "seed": 812000,
+      "guard": true,
+      "epochs": 4,
+      "samples": 7701,
+      "separated": 31,
+      "limit": 65,
+      "heldOut": 2444,
+      "policyKL": 0.18501,
+      "valueMSE": 0.04219
+    },
+    {
+      "round": 12,
+      "games": 96,
+      "sims": 40,
+      "seed": 822000,
+      "guard": true,
+      "epochs": 4,
+      "samples": 7667,
+      "separated": 33,
+      "limit": 63,
+      "heldOut": 2506,
+      "policyKL": 0.15728,
+      "valueMSE": 0.03408
+    }
+  ],
+  "arena": {
+    "long12-lv1": {
+      "opponent": "lv1",
+      "games": 20,
+      "seed": 970000,
+      "sims": 96,
+      "turnLimit": 300,
+      "win": 5,
+      "loss": 11,
+      "draw": 4,
+      "truncated": 0,
+      "A": {
+        "win": 1,
+        "loss": 5,
+        "draw": 4,
+        "limit": 0
+      },
+      "B": {
+        "win": 4,
+        "loss": 6,
+        "draw": 0,
+        "limit": 0
+      }
+    },
+    "long12-lv2": {
+      "opponent": "lv2",
+      "games": 16,
+      "seed": 970000,
+      "sims": 96,
+      "turnLimit": 300,
+      "win": 3,
+      "loss": 9,
+      "draw": 4,
+      "truncated": 0,
+      "A": {
+        "win": 3,
+        "loss": 4,
+        "draw": 1,
+        "limit": 0
+      },
+      "B": {
+        "win": 0,
+        "loss": 5,
+        "draw": 3,
+        "limit": 0
+      }
+    },
+    "long12-lv3": {
+      "opponent": "lv3",
+      "games": 12,
+      "seed": 970000,
+      "sims": 96,
+      "turnLimit": 300,
+      "win": 0,
+      "loss": 8,
+      "draw": 4,
+      "truncated": 0,
+      "A": {
+        "win": 0,
+        "loss": 6,
+        "draw": 0,
+        "limit": 0
+      },
+      "B": {
+        "win": 0,
+        "loss": 2,
+        "draw": 4,
+        "limit": 0
+      }
+    },
+    "long12-prior": {
+      "opponent": "prior",
+      "games": 48,
+      "seed": 970000,
+      "sims": 96,
+      "turnLimit": 300,
+      "win": 4,
+      "loss": 5,
+      "draw": 18,
+      "truncated": 21,
+      "A": {
+        "win": 3,
+        "loss": 1,
+        "draw": 10,
+        "limit": 10
+      },
+      "B": {
+        "win": 1,
+        "loss": 4,
+        "draw": 8,
+        "limit": 11
+      }
+    },
+    "long8-lv1": {
+      "opponent": "lv1",
+      "games": 20,
+      "seed": 970000,
+      "sims": 96,
+      "turnLimit": 300,
+      "win": 1,
+      "loss": 10,
+      "draw": 9,
+      "truncated": 0,
+      "A": {
+        "win": 1,
+        "loss": 7,
+        "draw": 2,
+        "limit": 0
+      },
+      "B": {
+        "win": 0,
+        "loss": 3,
+        "draw": 7,
+        "limit": 0
+      }
+    },
+    "r12-lv1": {
+      "opponent": "lv1",
+      "games": 20,
+      "seed": 930000,
+      "sims": 96,
+      "turnLimit": 120,
+      "win": 1,
+      "loss": 3,
+      "draw": 3,
+      "truncated": 13,
+      "A": {
+        "win": 0,
+        "loss": 2,
+        "draw": 2,
+        "limit": 6
+      },
+      "B": {
+        "win": 1,
+        "loss": 1,
+        "draw": 1,
+        "limit": 7
+      }
+    },
+    "r12-lv2": {
+      "opponent": "lv2",
+      "games": 16,
+      "seed": 930000,
+      "sims": 96,
+      "turnLimit": 120,
+      "win": 0,
+      "loss": 3,
+      "draw": 3,
+      "truncated": 10,
+      "A": {
+        "win": 0,
+        "loss": 1,
+        "draw": 2,
+        "limit": 5
+      },
+      "B": {
+        "win": 0,
+        "loss": 2,
+        "draw": 1,
+        "limit": 5
+      }
+    },
+    "r12-lv3": {
+      "opponent": "lv3",
+      "games": 10,
+      "seed": 930000,
+      "sims": 96,
+      "turnLimit": 120,
+      "win": 0,
+      "loss": 1,
+      "draw": 4,
+      "truncated": 5,
+      "A": {
+        "win": 0,
+        "loss": 0,
+        "draw": 2,
+        "limit": 3
+      },
+      "B": {
+        "win": 0,
+        "loss": 1,
+        "draw": 2,
+        "limit": 2
+      }
+    },
+    "r12-prior": {
+      "opponent": "prior",
+      "games": 48,
+      "seed": 930000,
+      "sims": 96,
+      "turnLimit": 120,
+      "win": 6,
+      "loss": 4,
+      "draw": 7,
+      "truncated": 31,
+      "A": {
+        "win": 4,
+        "loss": 0,
+        "draw": 5,
+        "limit": 15
+      },
+      "B": {
+        "win": 2,
+        "loss": 4,
+        "draw": 2,
+        "limit": 16
+      }
+    },
+    "r12-random": {
+      "opponent": "random",
+      "games": 20,
+      "seed": 930000,
+      "sims": 96,
+      "turnLimit": 120,
+      "win": 20,
+      "loss": 0,
+      "draw": 0,
+      "truncated": 0,
+      "A": {
+        "win": 10,
+        "loss": 0,
+        "draw": 0,
+        "limit": 0
+      },
+      "B": {
+        "win": 10,
+        "loss": 0,
+        "draw": 0,
+        "limit": 0
+      }
+    },
+    "r8-lv1": {
+      "opponent": "lv1",
+      "games": 20,
+      "seed": 930000,
+      "sims": 96,
+      "turnLimit": 120,
+      "win": 4,
+      "loss": 4,
+      "draw": 5,
+      "truncated": 7,
+      "A": {
+        "win": 2,
+        "loss": 2,
+        "draw": 2,
+        "limit": 4
+      },
+      "B": {
+        "win": 2,
+        "loss": 2,
+        "draw": 3,
+        "limit": 3
+      }
+    },
+    "r8-lv2": {
+      "opponent": "lv2",
+      "games": 16,
+      "seed": 930000,
+      "sims": 96,
+      "turnLimit": 120,
+      "win": 0,
+      "loss": 5,
+      "draw": 5,
+      "truncated": 6,
+      "A": {
+        "win": 0,
+        "loss": 2,
+        "draw": 3,
+        "limit": 3
+      },
+      "B": {
+        "win": 0,
+        "loss": 3,
+        "draw": 2,
+        "limit": 3
+      }
+    },
+    "r8-lv3": {
+      "opponent": "lv3",
+      "games": 10,
+      "seed": 930000,
+      "sims": 96,
+      "turnLimit": 120,
+      "win": 2,
+      "loss": 3,
+      "draw": 2,
+      "truncated": 3,
+      "A": {
+        "win": 1,
+        "loss": 1,
+        "draw": 2,
+        "limit": 1
+      },
+      "B": {
+        "win": 1,
+        "loss": 2,
+        "draw": 0,
+        "limit": 2
+      }
+    },
+    "r8-prior": {
+      "opponent": "prior",
+      "games": 48,
+      "seed": 930000,
+      "sims": 96,
+      "turnLimit": 120,
+      "win": 2,
+      "loss": 7,
+      "draw": 11,
+      "truncated": 28,
+      "A": {
+        "win": 2,
+        "loss": 4,
+        "draw": 8,
+        "limit": 10
+      },
+      "B": {
+        "win": 0,
+        "loss": 3,
+        "draw": 3,
+        "limit": 18
+      }
+    },
+    "r8-random": {
+      "opponent": "random",
+      "games": 20,
+      "seed": 930000,
+      "sims": 96,
+      "turnLimit": 120,
+      "win": 20,
+      "loss": 0,
+      "draw": 0,
+      "truncated": 0,
+      "A": {
+        "win": 10,
+        "loss": 0,
+        "draw": 0,
+        "limit": 0
+      },
+      "B": {
+        "win": 10,
+        "loss": 0,
+        "draw": 0,
+        "limit": 0
+      }
+    }
+  }
+}
