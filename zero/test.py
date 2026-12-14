@@ -6,7 +6,7 @@ import torch
 
 from arena import JS, verify
 from core import advance, encode, network, start, transform
-from search import Predictor, search
+from search import Predictor, search, previous_cells
 
 
 def rules():
@@ -21,7 +21,8 @@ def rules():
                 samples.append(b[0].copy())
             legal = sorted(int(a) for a in ids[0] if a >= 0)
             masks_g.append(legal)
-            m = int(rng.choice(legal))
+            steps = [m for m in legal if m < 225]
+            m = int(rng.choice(steps if steps and rng.random() < .75 else legal))
             game.append(m)
             t, ap = map(int, b[0, 227:229])
             a = advance(b, [m])[0]
@@ -71,6 +72,13 @@ def backup():
     assert np.array_equal(sums[:, 1], [.5, -.5]) and (pi[:, 1] == 1).all()
     _, _, sums = search(b[:1], constant, 6)
     assert sums[0, 1] == 1.  # four positive and two negative leaves
+    moves = np.array([1, 1], np.int32)
+    prev = previous_cells(b, moves)
+    assert prev.tolist() == [0, -1]
+    advance(b, moves)
+    legal, pi, _ = search(b, constant, 32, previous=prev)
+    assert legal[0, 3] == 0 and pi[0, 3] == 0
+    assert previous_cells(b, np.array([225, 675])).tolist() == [-1, -1]
     # Close a bridge with one AP. Player B wins 120 to 105 after changing sides.
     b = start(1)
     b[0, 225:229] = [110, 112, 1, 1]

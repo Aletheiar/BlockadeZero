@@ -118,11 +118,14 @@ struct Node {
         }
     }
 
-    void expand(const Board &b, const float *logits, const float *noise) {
+    void expand(const Board &b, const float *logits, const float *noise, int previous) {
         float peak = -1e30f, total = 0, mass = 0;
         value = logits[A];
         for (int i = 0; i < A; ++i) {
             edges[i].move = b.action(i);
+            // Walking straight back spends two AP for the same position.
+            // Keep this pruning out of the rules and clear it after a wall or pass.
+            if (i < 4 && edges[i].move == previous) edges[i].move = -1;
             if (edges[i].move >= 0) peak = std::max(peak, logits[i]);
         }
         for (int i = 0; i < A; ++i) if (edges[i].move >= 0) {
@@ -153,7 +156,7 @@ struct Tree {
     std::vector<Node> nodes;
     std::vector<std::pair<Edge*, int>> path;
     Board root, leaf;
-    int next;
+    int next, previous;
     void descend(float cpuct) {
         path.clear();
         leaf = root;
@@ -161,6 +164,7 @@ struct Tree {
         while (next >= 0) {
             auto &edge = nodes[next].select(cpuct);
             path.emplace_back(&edge, leaf.t);
+            previous = edge.move < 225 && leaf.ap > 1 ? leaf.p[leaf.t] : -1;
             leaf.step(edge.move);
             next = edge.child;
         }
@@ -175,13 +179,14 @@ struct Tree {
 };
 
 API Tree *begin_search(int n, int sims, const Board *boards, const float *pred,
-                       const float *noise) {
+                       const float *noise, const int *previous) {
     auto trees = new Tree[n];
     for (int i = 0; i < n; ++i) {
         auto &tree = trees[i];
         tree.root = boards[i];
         tree.nodes.reserve(sims+1);
-        tree.nodes.emplace_back().expand(tree.root, pred+i*(A+1), noise ? noise+i*A : nullptr);
+        tree.nodes.emplace_back().expand(tree.root, pred+i*(A+1), noise ? noise+i*A : nullptr,
+                                         previous ? previous[i] : -1);
         tree.nodes.front().solve(tree.root);
     }
     return trees;
@@ -209,7 +214,7 @@ API void expand(Tree *trees, int n, const float *pred) {
         auto &tree = trees[i];
         if (tree.leaf.area[0]) continue;
         tree.path.back().first->child = tree.nodes.size();
-        tree.nodes.emplace_back().expand(tree.leaf, pred, nullptr);
+        tree.nodes.emplace_back().expand(tree.leaf, pred, nullptr, tree.previous);
         tree.backup(pred[A]);
         pred += A+1;
     }

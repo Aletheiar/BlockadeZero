@@ -51,14 +51,23 @@ class Predictor:
         return out[:len(x)].cpu().numpy()
 
 
-def search(b, predictor, sims, rng=None, cpuct=1.6):
+def previous_cells(b, moves):
+    active = (moves < 225) & (b[:, 228] > 1)
+    pos = b[np.arange(len(b)), 225 + b[:, 227]]
+    return np.where(active, pos.astype(np.int32), -1)
+
+
+def search(b, predictor, sims, rng=None, cpuct=1.6, previous=None):
     n = len(b)
     assert sims > 0 and n and not b[:, 229].any()
     x, ids = encode(b)
     pred = predictor(x)
     noise = None if rng is None else rng.gamma(.3, 1., (n, 21)).astype(np.float32)
+    if previous is not None:
+        assert previous.shape == (n,) and previous.dtype == np.int32
     trees = ct.c_void_p(native.begin_search(n, sims, ptr(b), ptr(pred),
-                                           None if noise is None else ptr(noise)))
+                                           None if noise is None else ptr(noise),
+                                           None if previous is None else ptr(previous)))
     visits = np.empty((n, 21), np.float32)
     sums = np.empty_like(visits)
     try:
@@ -86,8 +95,9 @@ def selfplay(model, games, sims, seed, limit):
     samples = []
     t = time.monotonic()
     steps = 0
+    previous = None
     while len(b):
-        ids, pi, _ = search(b, predictor, sims, rng)
+        ids, pi, _ = search(b, predictor, sims, rng, previous=previous)
         samples.append((b.copy(), pi, side_ids))
         # Temperature 1 throughout training to escape reversible cycles.
         cdf = pi.cumsum(1)
@@ -95,12 +105,14 @@ def selfplay(model, games, sims, seed, limit):
         moves = ids[np.arange(len(b)), index]
         for g, m in zip(side_ids, moves):
             records[g].append(int(m))
+        previous = previous_cells(b, moves)
         advance(b, moves)
         turns[side_ids] += b[:, 228] == 5
         areas[side_ids] = b[:, 229:]
         steps += len(b)
         active = (b[:, 229] == 0) & (turns[side_ids] < limit)
         b, side_ids = b[active], side_ids[active]
+        previous = previous[active]
         if len(samples) % 50 == 0:
             print('actions', len(samples), 'active', len(b), 'nodes/s',
                   round(steps*sims/(time.monotonic()-t)), flush=True)

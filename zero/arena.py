@@ -3,7 +3,7 @@ import json
 import subprocess
 import numpy as np
 from core import ROOT, advance, encode, start
-from search import Predictor, search
+from search import Predictor, search, previous_cells
 
 JS = str(ROOT / 'zero/reference.js')
 
@@ -33,6 +33,7 @@ def arena(model, games, sims, seed, limit, other=None):
         raise ValueError('arena requires pairs')
     ids = np.arange(games)
     boards = start(games)
+    previous = np.full(games, -1, np.int32)
     records = [[] for _ in ids]
     players = [Predictor(model), Predictor(other) if other is not None else None]
     # One standard pair, then distinct randomized openings.
@@ -68,8 +69,9 @@ def arena(model, games, sims, seed, limit, other=None):
                         turns[i] += 1
                 else:
                     b = boards[idx]
-                    legal, pi, _ = search(b, predictor, sims)
+                    legal, pi, _ = search(b, predictor, sims, previous=previous[idx])
                     moves = legal[np.arange(len(idx)), pi.argmax(1)]
+                    previous[idx] = previous_cells(b, moves)
                     advance(b, moves)
                     boards[idx] = b
                     turns[idx] += b[:, 228] == 5
