@@ -5,7 +5,7 @@ import time
 import numpy as np
 import torch
 
-from core import PENALTY, advance, encode, native, ptr, start
+from core import DRAW_COST, PENALTY, advance, encode, native, ptr, start
 
 native.begin_search.restype = ct.c_void_p
 
@@ -25,9 +25,12 @@ class Predictor:
                             mod[i] = torch.nn.Identity()
 
     def forward(self, x, left):
-        p, v, logit = self.model(x, left)
+        p, v, logit, draw_logit = self.model(x, left)
         risk = logit.float().sigmoid()
-        return torch.cat((p.float(), ((1-risk)*v)[:, None], (PENALTY*risk)[:, None]), 1)
+        draw = (1-risk)*draw_logit.float().sigmoid()
+        signed = (1-risk-draw)*v
+        shared = PENALTY*risk + DRAW_COST*draw
+        return torch.cat((p.float(), signed[:, None], shared[:, None]), 1)
 
     @torch.no_grad()
     def __call__(self, x, left):
@@ -74,7 +77,7 @@ def search(b, predictor, sims, rng=None, cpuct=1.6, previous=None, remaining=Non
     trees = ct.c_void_p(native.begin_search(n, sims, ptr(b), ptr(pred),
                                            None if noise is None else ptr(noise),
                                            None if previous is None else ptr(previous),
-                                           ptr(left), ct.c_float(PENALTY)))
+                                           ptr(left), ct.c_float(PENALTY), ct.c_float(DRAW_COST)))
     visits = np.empty((n, 21), np.float32)
     sums = np.empty_like(visits)
     try:
@@ -128,8 +131,9 @@ def selfplay(model, games, sims, seed, limit):
     finished = areas[groups, 0] > 0
     z = np.sign(areas[:, 0] - areas[:, 1])[groups]*(1 - 2*b[:, 227].astype(np.int32))
     info = dict(games=games, completed=int((areas[:, 0] > 0).sum()), actions=steps,
-                samples=len(b), penalty=PENALTY, capped_samples=int((~finished).sum()),
+                samples=len(b), penalty=PENALTY, draw_cost=DRAW_COST,
+                capped_samples=int((~finished).sum()), draw_samples=int((finished & (z == 0)).sum()),
                 seconds=time.monotonic()-t, sims=sims, seed=seed,
                 limit=limit, temperature=1, areas=areas.tolist())
-    z = np.where(finished, z, -PENALTY).astype(np.float32)
+    z = np.where(finished, np.where(z == 0, -DRAW_COST, z), -PENALTY).astype(np.float32)
     return (b, pi, z, groups, remaining), info, records

@@ -43,6 +43,7 @@ python zero/iterate.py 3 --rounds 2 --window 3 --publish
 | --- | --- | --- |
 | AZ03 | [11 / 12 / 0 / 1](results/az03-g14.json) | [0 / 3 / 9 / 0](results/az03-lv3.json) |
 | AZ04 | [13 / 7 / 0 / 4](results/az04-g14.json) | [1 / 4 / 7 / 0](results/az04-lv3.json) |
+| AZ05 | [13 / 6 / 0 / 5](results/az05-g14.json) | [2 / 5 / 5 / 0](results/az05-lv3.json) |
 
 ```powershell
 python zero/iterate.py 4 --games 512 --sims 48 --limit 120 --epochs 4 --lr .0004 --eval-sims 64 --publish
@@ -52,3 +53,16 @@ python zero/arena.py runs-zero/az04/model.pt runs-zero/g14-check.json --games 24
 ```
 
 复现历史搜索配置需切换至对应的 train-azNN 标签。LV3 测试依赖本地原版引擎。审计工具校验附件哈希、合法性、棋谱对应的策略和奖励、剩余回合以及终局面积。
+
+## 第五轮的平局惩罚
+
+第五轮把双方隔离后面积相等的正常平局改为双方各 −0.1。胜局 +1，负局 −1，达到回合上限仍未隔离双方各 −1.5。终局按双方实测面积计分。这改变训练与搜索的偏好，不改变原游戏对平局的判定。
+
+令 p 为未决概率，d 为已结算条件下的平局概率，V 为分出胜负条件下的胜负期望。局面评价为 (1−p)(1−d)V − 0.1(1−p)d − 1.5p。只有第一项随视角变号。策略头仍以搜索访问分布为目标，验证指标第四项为平局二元交叉熵在全部位置的平均贡献，未决局不参与平局分类。旧棋谱回放时将正常平局标签从 0 转为 −0.1，未决标签保持不变。每次发布均保留对应版本的原始样本。
+
+第五轮新自战 256 局，39 平、0 未决。新平局样本 2,843 个。与第三、四轮经验合并后共 162,564 个位置，包含 11,183 个平局位置和 1,967 个未决位置。与上一轮使用相同新版搜索对弈 8 局全部打平。验证集仍无未决局。对弈结果受开局和训练随机性影响。
+
+```powershell
+python zero/iterate.py 5 --games 256 --sims 48 --limit 120 --epochs 2 --lr .0002 --eval-sims 64 --publish
+python zero/audit.py runs-zero/az05
+```

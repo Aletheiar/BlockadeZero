@@ -9,7 +9,7 @@ import numpy as np
 import torch
 
 from arena import arena, verify
-from core import PENALTY, network, restore
+from core import DRAW_COST, PENALTY, network, restore
 from fit import fit
 from play import generate
 
@@ -38,6 +38,9 @@ def replay(paths):
                 remaining += (b[:, 228] < 5)
         if not len(b):
             continue
+        # Earlier rounds stored finished draws as zero. Unresolved games
+        # were either excluded (AZ01-03) or labeled -1.5 (AZ04).
+        z[z == 0] = -DRAW_COST
         batches.append((b, pi, z, groups + offset, remaining))
         offset += int(groups.max()) + 1
     if not batches:
@@ -63,7 +66,8 @@ def run(args):
     if not (out/'samples.npz').exists():
         generate(parent, out, parent_hash, **params)
     info = json.loads((out/'selfplay.json').read_text())
-    if any(info[k] != v for k, v in params.items()) or info['parent'] != parent_hash or info.get('penalty') != PENALTY:
+    if (any(info[k] != v for k, v in params.items()) or info['parent'] != parent_hash
+            or info.get('penalty') != PENALTY or info.get('draw_cost') != DRAW_COST):
         raise ValueError('self-play configuration mismatch')
     checked = verify(json.loads((out/'games.json').read_text()), info['areas'])
     print(checked, flush=True)

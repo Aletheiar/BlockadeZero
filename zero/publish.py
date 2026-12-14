@@ -22,7 +22,7 @@ def publish(path):
     files = [path/x for x in ('model.pt', 'optimizer.pt', 'samples.npz', 'games.json', 'result.json')]
     if (path/'initial.pt').exists():
         files.append(path/'initial.pt')
-    if name == 'az01':
+    if name == 'az01' and not (path/'initial.pt').exists():
         files.append(path.parent/'warm.pt')
     hashes = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
     assert hashes['model.pt'] == result['model']

@@ -200,7 +200,7 @@ struct Tree {
     std::vector<std::pair<Edge*, int>> path;
     Board root, leaf;
     int next, previous, turns, left;
-    float penalty;
+    float penalty, draw_cost;
     bool solved;
     void descend(float cpuct) {
         path.clear();
@@ -226,13 +226,15 @@ struct Tree {
 };
 
 API Tree *begin_search(int n, int sims, const Board *boards, const float *pred,
-                       const float *noise, const int *previous, const int *remaining, float penalty) {
+                       const float *noise, const int *previous, const int *remaining,
+                       float penalty, float draw_cost) {
     auto trees = new Tree[n];
     for (int i = 0; i < n; ++i) {
         auto &tree = trees[i];
         tree.root = boards[i];
         tree.turns = remaining[i];
         tree.penalty = penalty;
+        tree.draw_cost = draw_cost;
         tree.nodes.reserve(sims+1);
         tree.nodes.emplace_back().expand(tree.root, pred+i*(A+2), noise ? noise+i*A : nullptr,
                                          previous ? previous[i] : -1);
@@ -249,7 +251,7 @@ API int leaves(Tree *trees, int n, float cpuct, U *features, int *remaining) {
         tree.solved = true;
         if (b.area[0]) {
             int diff = b.area[b.t] - b.area[1-b.t];
-            tree.backup((diff > 0) - (diff < 0));
+            tree.backup((diff > 0) - (diff < 0), diff == 0 ? tree.draw_cost : 0);
         } else if (!tree.left) tree.backup(0, tree.penalty);
         else if (b.capture(tree.previous) >= 0) tree.backup(1);
         else {

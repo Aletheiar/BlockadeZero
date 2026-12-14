@@ -38,6 +38,9 @@ def audit(path):
     if penalty is not None:
         assert penalty > 1 and remaining is not None
         assert (z == -penalty).sum() == selfplay['capped_samples']
+    if 'draw_cost' in selfplay:
+        assert 0 < selfplay['draw_cost'] < 1
+        assert (z == -selfplay['draw_cost']).sum() == selfplay['draw_samples']
     assert np.allclose(pi.sum(1), 1) and np.isfinite(pi).all() and pi.min() >= 0
     assert not pi[encode(b)[1] < 0].any()
     counts = pi*selfplay['sims']
@@ -57,10 +60,11 @@ def audit(path):
         assert np.array_equal(state[selection], b[sl])
         score = np.sign(areas[selection, 0] - areas[selection, 1])
         target = np.where(b[sl, 227] == 0, score, -score).astype(float)
+        target[target == 0] = -selfplay.get('draw_cost', 0)
         if penalty is not None:
             target[areas[selection, 0] == 0] = -penalty
             assert np.array_equal(clocks[selection], remaining[sl])
-        assert np.array_equal(z[sl], target)
+        assert np.array_equal(z[sl], target.astype(z.dtype))
         reversals += int((moves == previous[active]).sum())
         walks += int((moves < 225).sum())
         before = state[active]

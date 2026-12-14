@@ -7,7 +7,7 @@ import numpy as np
 import torch
 from torch.nn import functional as fn
 
-from core import CACHE, ROOT, PENALTY, advance, encode, network, start, transform
+from core import CACHE, ROOT, DRAW_COST, PENALTY, advance, encode, network, start, transform
 
 
 def demonstrations(paths):
@@ -33,6 +33,7 @@ def demonstrations(paths):
             count += 1
     b = np.array(boards)
     z = np.array(outcomes, np.float32) * (1 - 2*b[:, 227].astype(np.float32))
+    z[z == 0] = -DRAW_COST
     return b, np.eye(21, dtype=np.float32)[moves], z, np.array(groups), np.ones(len(b), np.int32)
 
 
@@ -41,7 +42,7 @@ def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False)
     b, pi, z, groups, remaining = data
     x, ids = encode(b)
     assert np.isfinite(pi).all() and np.allclose(pi.sum(1), 1) and not pi[ids < 0].any()
-    assert np.isin(z, [-PENALTY, -1, 0, 1]).all() and remaining.min() > 0
+    assert np.isin(z, np.array([-PENALTY, -1, -DRAW_COST, 1], np.float32)).all() and remaining.min() > 0
     left = torch.as_tensor(remaining, device=device)
     x, pi, mask, z = [torch.as_tensor(a, device=device) for a in (x, pi, ids < 0, z)]
     rng = np.random.default_rng(seed)
@@ -55,7 +56,7 @@ def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False)
         # AZ01-03 predate the risk head. Preserve existing Adam moments and
         # let Adam initialize only the newly appended parameters.
         params = opt_state['param_groups'][0]['params']
-        if len(params) == len(list(model.parameters()))-len(list(model.timeout.parameters())):
+        if len(list(model.parameters()))-len(params) in (2, 6):
             params.extend(range(len(params), len(list(model.parameters()))))
         optimizer.load_state_dict(opt_state)
         for group in optimizer.param_groups:
@@ -64,13 +65,14 @@ def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False)
     def loss(idx, symmetry=0):
         xx, p, illegal = transform(x[idx], pi[idx], mask[idx], symmetry)
         with torch.autocast('cuda', dtype=torch.bfloat16, enabled=device.type=='cuda'):
-            logits, value, risk = model(xx, left[idx])
+            logits, value, risk, draw = model(xx, left[idx])
         logp = fn.log_softmax(logits.float().masked_fill(illegal, -1.e9), dim=1)
         capped = z[idx] < -1
-        # The value is conditional on finishing. Risk has no player sign.
-        outcome = ((value.float()-z[idx]).square() * ~capped).mean()
+        drawn = z[idx] == -DRAW_COST
+        outcome = ((value.float()-z[idx]).square() * ~(capped | drawn)).mean()
         risk_loss = fn.binary_cross_entropy_with_logits(risk.float(), capped.float())
-        return -(p*logp).sum(1).mean(), outcome, risk_loss
+        draw_loss = fn.binary_cross_entropy_with_logits(draw.float(), drawn.float(), reduction='none')
+        return -(p*logp).sum(1).mean(), outcome, risk_loss, (draw_loss * ~capped).mean()
 
     @torch.no_grad()
     def evaluate():
@@ -87,8 +89,8 @@ def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False)
         model.train()
         for idx in train[torch.randperm(len(train), device=device)].split(batch):
             optimizer.zero_grad(set_to_none=True)
-            policy, value, risk = loss(idx, rng.integers(8))
-            (policy if policy_only else policy + value + PENALTY*risk).backward()
+            policy, value, risk, draw = loss(idx, rng.integers(8))
+            (policy if policy_only else policy + value + PENALTY*risk + DRAW_COST*draw).backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 2.)
             optimizer.step()
         info['epochs'].append(evaluate())

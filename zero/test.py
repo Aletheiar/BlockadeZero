@@ -117,6 +117,18 @@ def cutoffs():
     ids, pi, sums = search(b, passing, 3, remaining=[1])
     # Sealing ourselves in loses (-1), still preferable to a timeout (-1.5).
     assert ids[0, 6] == 226 and pi[0, 6] == 1 and sums[0, 6] == -3
+    b = start(2)
+    b[:, 226] = 1
+    for m in [226, 228, 227]:
+        advance(b, [m, m])
+    b[:, 227] = [0, 1]
+    b[:, 228] = 1
+    ids, pi, sums = search(b, passing, 5, remaining=[1, 1])
+    # Closing the shared edge on the last AP draws. Both actors pay 0.1.
+    chosen = pi.argmax(1)
+    assert np.allclose(sums[np.arange(2), chosen], -.5)
+    advance(b, ids[np.arange(2), chosen])
+    assert (b[:, 229:] == 1).all()
     b = start(1)
     b[0, 226] = 3
     for _ in range(5):
@@ -145,8 +157,8 @@ if __name__ == '__main__':
     assert np.allclose(pi.sum(1), 1) and not pi[ids < 0].any()
     x = torch.from_numpy(encode(b[:16])[0])
     left = np.full(len(x), 120, np.int32)
-    p, v, risk = model(x, torch.from_numpy(left))
-    (p.square().mean() + v.square().mean() + risk.square().mean()).backward()
+    p, v, risk, draw = model(x, torch.from_numpy(left))
+    (p.square().mean() + v.square().mean() + risk.square().mean() + draw.square().mean()).backward()
     assert all(torch.isfinite(w.grad).all() for w in model.parameters())
     if torch.cuda.is_available():
         gpu = Predictor(model.cuda())
