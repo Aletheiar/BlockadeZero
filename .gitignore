@@ -1,0 +1,11 @@
+/封锁游戏*/
+/*.zip
+/*.html
+/runs*/
+/arena/
+*.pt
+*.bin
+__pycache__/
+.venv/
+node_modules/
+*.log
