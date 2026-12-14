@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from core import network
+from core import network, restore
 from search import selfplay
 
 
@@ -16,7 +16,7 @@ def generate(model, out, parent_hash, games, sims, seed, limit):
     print('completed', info['completed'], 'samples', info['samples'], 'time', info['seconds'], flush=True)
     (out/'games.json').write_text(json.dumps(records))
     (out/'selfplay.json').write_text(json.dumps(info, indent=2)+'\n')
-    np.savez_compressed(out/'samples.npz', **dict(zip(('b','pi','z','groups'), data)))
+    np.savez_compressed(out/'samples.npz', **dict(zip(('b','pi','z','groups','remaining'), data)))
 
 
 if __name__ == '__main__':
@@ -30,5 +30,5 @@ if __name__ == '__main__':
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
     model = network('cuda')
-    model.load_state_dict(torch.load(args.model, weights_only=True, map_location='cpu'))
+    restore(model, args.model)
     generate(model, args.out, hashlib.sha256(args.model.read_bytes()).hexdigest(), args.games, args.sims, args.seed, args.limit)

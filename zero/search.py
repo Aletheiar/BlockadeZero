@@ -5,7 +5,7 @@ import time
 import numpy as np
 import torch
 
-from core import advance, encode, native, ptr, start
+from core import PENALTY, advance, encode, native, ptr, start
 
 native.begin_search.restype = ct.c_void_p
 
@@ -24,29 +24,32 @@ class Predictor:
                             mod[i-1] = torch.nn.utils.fuse_conv_bn_eval(mod[i-1], mod[i])
                             mod[i] = torch.nn.Identity()
 
-    def forward(self, x):
-        p, v = self.model(x)
-        return torch.cat((p, v[:, None]), 1).float()
+    def forward(self, x, left):
+        p, v, logit = self.model(x, left)
+        risk = logit.float().sigmoid()
+        return torch.cat((p.float(), ((1-risk)*v)[:, None], (PENALTY*risk)[:, None]), 1)
 
     @torch.no_grad()
-    def __call__(self, x):
+    def __call__(self, x, left):
         if self.device.type == 'cpu':
-            return self.forward(torch.from_numpy(x)).numpy()
+            return self.forward(torch.from_numpy(x), torch.from_numpy(left)).numpy()
         size = max(8, 1 << (len(x)-1).bit_length())
         if size not in self.graphs:
             buf = torch.zeros((size, 15, 15, 16), dtype=torch.uint8, device=self.device)
+            turns = torch.ones(size, dtype=torch.int32, device=self.device)
             stream = torch.cuda.Stream()
             stream.wait_stream(torch.cuda.current_stream())
             with torch.cuda.stream(stream):
                 for _ in range(3):
-                    self.forward(buf)
+                    self.forward(buf, turns)
             torch.cuda.current_stream().wait_stream(stream)
             graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(graph):
-                out = self.forward(buf)
-            self.graphs[size] = (buf, graph, out)
-        buf, graph, out = self.graphs[size]
+                out = self.forward(buf, turns)
+            self.graphs[size] = (buf, turns, graph, out)
+        buf, turns, graph, out = self.graphs[size]
         buf[:len(x)].copy_(torch.from_numpy(x))
+        turns[:len(x)].copy_(torch.from_numpy(left))
         graph.replay()
         return out[:len(x)].cpu().numpy()
 
@@ -57,24 +60,28 @@ def previous_cells(b, moves):
     return np.where(active, pos.astype(np.int32), -1)
 
 
-def search(b, predictor, sims, rng=None, cpuct=1.6, previous=None):
+def search(b, predictor, sims, rng=None, cpuct=1.6, previous=None, remaining=None):
     n = len(b)
     assert sims > 0 and n and not b[:, 229].any()
     x, ids = encode(b)
-    pred = predictor(x)
+    left = np.full(n, 220, np.int32) if remaining is None else np.array(remaining, dtype=np.int32)
+    assert left.shape == (n,) and left.min() > 0
+    pred = predictor(x, left)
+    assert pred.shape == (n, 23) and pred.dtype == np.float32
     noise = None if rng is None else rng.gamma(.3, 1., (n, 21)).astype(np.float32)
     if previous is not None:
         assert previous.shape == (n,) and previous.dtype == np.int32
     trees = ct.c_void_p(native.begin_search(n, sims, ptr(b), ptr(pred),
                                            None if noise is None else ptr(noise),
-                                           None if previous is None else ptr(previous)))
+                                           None if previous is None else ptr(previous),
+                                           ptr(left), ct.c_float(PENALTY)))
     visits = np.empty((n, 21), np.float32)
     sums = np.empty_like(visits)
     try:
         for _ in range(sims):
-            count = native.leaves(trees, n, ct.c_float(cpuct), ptr(x))
+            count = native.leaves(trees, n, ct.c_float(cpuct), ptr(x), ptr(left))
             if count:
-                pred = predictor(x[:count])
+                pred = predictor(x[:count], left[:count])
                 native.expand(trees, n, ptr(pred))
         native.stats(trees, n, ptr(visits), ptr(sums))
     finally:
@@ -97,8 +104,9 @@ def selfplay(model, games, sims, seed, limit):
     steps = 0
     previous = None
     while len(b):
-        ids, pi, _ = search(b, predictor, sims, rng, previous=previous)
-        samples.append((b.copy(), pi, side_ids))
+        left = limit - turns[side_ids]
+        ids, pi, _ = search(b, predictor, sims, rng, previous=previous, remaining=left)
+        samples.append((b.copy(), pi, side_ids, left))
         # Temperature 1 throughout training to escape reversible cycles.
         cdf = pi.cumsum(1)
         index = (cdf <= rng.random((len(b), 1))*cdf[:, -1:]).sum(1)
@@ -116,10 +124,12 @@ def selfplay(model, games, sims, seed, limit):
         if len(samples) % 50 == 0:
             print('actions', len(samples), 'active', len(b), 'nodes/s',
                   round(steps*sims/(time.monotonic()-t)), flush=True)
-    b, pi, groups = map(np.concatenate, zip(*samples))
+    b, pi, groups, remaining = map(np.concatenate, zip(*samples))
     finished = areas[groups, 0] > 0
     z = np.sign(areas[:, 0] - areas[:, 1])[groups]*(1 - 2*b[:, 227].astype(np.int32))
     info = dict(games=games, completed=int((areas[:, 0] > 0).sum()), actions=steps,
-                samples=int(finished.sum()), seconds=time.monotonic()-t, sims=sims, seed=seed,
+                samples=len(b), penalty=PENALTY, capped_samples=int((~finished).sum()),
+                seconds=time.monotonic()-t, sims=sims, seed=seed,
                 limit=limit, temperature=1, areas=areas.tolist())
-    return (b[finished], pi[finished], z[finished].astype(np.float32), groups[finished]), info, records
+    z = np.where(finished, z, -PENALTY).astype(np.float32)
+    return (b, pi, z, groups, remaining), info, records

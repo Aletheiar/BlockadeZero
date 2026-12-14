@@ -6,7 +6,7 @@ import torch
 
 from arena import JS, verify
 from core import advance, encode, network, start, transform
-from search import Predictor, search, previous_cells
+from search import Predictor, search, previous_cells, selfplay
 
 
 def rules():
@@ -61,10 +61,10 @@ def symmetry(b):
 
 
 def backup():
-    def constant(x):
-        out = np.zeros((len(x), 22), np.float32)
+    def constant(x, left):
+        out = np.zeros((len(x), 23), np.float32)
         out[:, 1] = 10
-        out[:, -1] = .5
+        out[:, 21] = .5
         return out
     b = start(2)
     b[1, 228] = 1
@@ -87,8 +87,8 @@ def backup():
             b[0, 15*i+6] |= 2
             b[0, 15*i+7] |= 8
 
-    def winning(x):
-        out = constant(x)
+    def winning(x, left):
+        out = constant(x, left)
         out[:, 7] = 100
         return out
     ids, pi, sums = search(b, winning, 8)
@@ -97,22 +97,60 @@ def backup():
     assert b[0, 229:].tolist() == [105, 120]
 
 
+def cutoffs():
+    def passing(x, left):
+        out = np.zeros((len(x), 23), np.float32)
+        out[:, 20] = 100
+        out[:, 21:] = [.25, .75]
+        return out
+    b = start(2)
+    b[1, 227] = 1
+    _, _, sums = search(b, passing, 1, remaining=[1, 1])
+    assert (sums[:, 20] == -1.5).all()
+    _, _, sums = search(b, passing, 2, remaining=[2, 2])
+    # The first leaf changes sign on its .25 value, but keeps the .75 cost.
+    # The second leaf reaches the cap after two passes.
+    assert (sums[:, 20] == -2.5).all()
+    b = start(1)
+    advance(b, [225])
+    b[0, 228] = 1
+    ids, pi, sums = search(b, passing, 3, remaining=[1])
+    # Sealing ourselves in loses (-1), still preferable to a timeout (-1.5).
+    assert ids[0, 6] == 226 and pi[0, 6] == 1 and sums[0, 6] == -3
+    b = start(1)
+    b[0, 226] = 3
+    for _ in range(5):
+        ids, pi, _ = search(b, passing, 2, remaining=[1])
+        advance(b, [ids[0, pi[0].argmax()]])
+    assert b[0, 229:].tolist() == [224, 1]
+
+
 if __name__ == '__main__':
     torch.set_num_threads(2)
     torch.manual_seed(12)
     b = rules()
     symmetry(b)
     backup()
+    cutoffs()
     model = network('cpu')
+    (states, _, z, groups, left), info, moves = selfplay(model, 8, 2, 349, 2)
+    assert info['capped_samples'] > 0
+    for i, area in enumerate(info['areas']):
+        if area == [0, 0]:
+            assert (z[groups == i] == -1.5).all()
+            assert set(states[groups == i, 227]) == {0, 1}
+            assert set(left[groups == i]) == {1, 2}
+    verify(moves, info['areas'])
     ids, pi, sums = search(b[:16], Predictor(model), 16, np.random.default_rng(2))
     assert np.allclose(pi.sum(1), 1) and not pi[ids < 0].any()
     x = torch.from_numpy(encode(b[:16])[0])
-    p, v = model(x)
-    (p.square().mean() + v.square().mean()).backward()
+    left = np.full(len(x), 120, np.int32)
+    p, v, risk = model(x, torch.from_numpy(left))
+    (p.square().mean() + v.square().mean() + risk.square().mean()).backward()
     assert all(torch.isfinite(w.grad).all() for w in model.parameters())
     if torch.cuda.is_available():
         gpu = Predictor(model.cuda())
-        pred = gpu(x.numpy())
-        assert np.allclose(pred, gpu(x.numpy()))
-        assert np.allclose(pred, gpu.forward(x.cuda()).detach().cpu().numpy(), atol=.003)
-    print('OK: legal sets, D4, PUCT backup, terminal win, gradients, inference')
+        pred = gpu(x.numpy(), left)
+        assert np.allclose(pred, gpu(x.numpy(), left))
+        assert np.allclose(pred, gpu.forward(x.cuda(), torch.from_numpy(left).cuda()).detach().cpu().numpy(), atol=.003)
+    print('OK: legal sets, D4, PUCT, cutoff signs and labels, captures, gradients, inference')

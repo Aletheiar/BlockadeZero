@@ -33,34 +33,46 @@ def audit(path):
         assert m['draws'] == ((diff == 0) & (a[:, 0] > 0)).sum()
     with np.load(path/'samples.npz') as f:
         b, pi, z, groups = [f[k] for k in ('b', 'pi', 'z', 'groups')]
+        remaining = f['remaining'] if 'remaining' in f else None
+    penalty = selfplay.get('penalty')
+    if penalty is not None:
+        assert penalty > 1 and remaining is not None
+        assert (z == -penalty).sum() == selfplay['capped_samples']
     assert np.allclose(pi.sum(1), 1) and np.isfinite(pi).all() and pi.min() >= 0
     assert not pi[encode(b)[1] < 0].any()
     counts = pi*selfplay['sims']
     assert np.allclose(counts, counts.round(), atol=1e-5)
     assert len(b) == selfplay['samples']
     state = start(len(games))
+    clocks = np.full(len(games), selfplay['limit'])
     previous = np.full(len(games), -1, dtype=int)
     offset = reversals = walks = 0
     for k in range(max(map(len, games))):
         active = np.array([i for i, game in enumerate(games) if len(game) > k])
         moves = np.array([games[i][k] for i in active])
-        done = areas[active, 0] != 0
+        done = (areas[active, 0] != 0) | (penalty is not None)
         selection = active[done]
         sl = slice(offset, offset+len(selection))
         assert np.array_equal(groups[sl], selection)
         assert np.array_equal(state[selection], b[sl])
         score = np.sign(areas[selection, 0] - areas[selection, 1])
-        assert np.array_equal(z[sl], np.where(b[sl, 227] == 0, score, -score))
+        target = np.where(b[sl, 227] == 0, score, -score).astype(float)
+        if penalty is not None:
+            target[areas[selection, 0] == 0] = -penalty
+            assert np.array_equal(clocks[selection], remaining[sl])
+        assert np.array_equal(z[sl], target)
         reversals += int((moves == previous[active]).sum())
         walks += int((moves < 225).sum())
         before = state[active]
         previous[active] = np.where((moves < 225) & (before[:, 228] > 1),
                                     state[active, 225+before[:, 227]].astype(int), -1)
         indices = advance(before, moves)
+        clocks[active] -= (before[:, 228] == 5)
         state[active] = before
         assert (pi[sl][np.arange(len(selection)), indices[done]] > 0).all()
         offset += len(selection)
     assert offset == len(b) and np.array_equal(state[:, 229:], areas)
+    assert (clocks[areas[:, 0] == 0] == 0).all() and clocks.min() >= 0
     print(path.name, 'completed', selfplay['completed'], 'positions', offset,
           'immediate returns', reversals, 'of', walks, 'walks')
 

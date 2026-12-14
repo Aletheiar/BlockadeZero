@@ -10,6 +10,7 @@ import torch
 from torch import nn
 
 ROOT = Path(__file__).resolve().parents[1]
+PENALTY = 1.5
 CACHE = ROOT / 'runs-zero'
 CACHE.mkdir(exist_ok=True)
 src = Path(__file__).with_name('board.cpp')
@@ -79,11 +80,25 @@ class Network(nn.Module):
                                    nn.ReLU(), nn.AvgPool2d(5), nn.Flatten(), nn.Linear(72, 64), nn.SiLU(),
                                    nn.Linear(64, 1), nn.Tanh())
 
-    def forward(self, x):
+        self.timeout = nn.Sequential(nn.Linear(width+2, 32), nn.SiLU(), nn.Linear(32, 1))
+        nn.init.zeros_(self.timeout[-1].weight)
+        nn.init.constant_(self.timeout[-1].bias, -5.)
+
+    def forward(self, x, left):
         x = x.permute(0, 3, 1, 2).to(self.body[0].weight.dtype) / 255.
         h = self.body(x)
         local = (h * x[:, :1]).sum((2, 3))
-        return self.policy(torch.cat((local, h.mean((2, 3))), 1)), self.value(h).flatten()
+        pooled = h.mean((2, 3))
+        r = left[:, None].to(pooled.dtype)
+        risk = self.timeout(torch.cat((pooled, r/120, 1/r), 1)).flatten()
+        return self.policy(torch.cat((local, pooled), 1)), self.value(h).flatten(), risk
+
+
+def restore(model, path):
+    state = torch.load(path, weights_only=True, map_location='cpu')
+    if not any(k.startswith('timeout.') for k in state):
+        state.update({k:v for k,v in model.state_dict().items() if k.startswith('timeout.')})
+    model.load_state_dict(state)
 
 
 def network(device):

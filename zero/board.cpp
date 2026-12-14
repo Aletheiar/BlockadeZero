@@ -76,6 +76,44 @@ struct Board {
             for (int j = 1; j <= 5; ++j) x[10+j] = 255 * (j == ap);
         }
     }
+    // Prove a win by approaching the opponent and closing its exits, the
+    // shared edge last. Replay every wall and check the resulting area.
+    int capture(int previous) const {
+        int target = p[t^1], exits = 0;
+        for (int d = 0; d < 4; ++d) exits += !(w[target] & (1 << d));
+        int budget = ap - exits;
+        if (budget < 0 || std::abs(p[t]/15-target/15) + std::abs(p[t]%15-target%15) > budget+1)
+            return -1;
+        int q[225] = {p[t]}, first[225] = {-1}, n = 1;
+        U depth[225] = {}, seen[225] = {};
+        seen[p[t]] = 1;
+        for (int i = 0; i < n; ++i) {
+            int s = q[i];
+            for (int d = 0; d < 4; ++d) if (!(w[s] & (1 << d))) {
+                int j = s + D[d];
+                if (j == target) {
+                    Board test = *this;
+                    test.p[t] = s;
+                    test.ap -= depth[i];
+                    int a = first[i];
+                    for (int k = 0; k < 3; ++k) {
+                        int slot = 8 + d*3 + k, m = test.action(slot);
+                        if (m < 0) continue;
+                        if (a < 0) a = slot;
+                        test.step(m);
+                    }
+                    test.step(test.action(4+d));
+                    if (test.area[t] > test.area[t^1]) return a < 0 ? 4+d : a;
+                } else if (depth[i] < budget && !seen[j] && (i || j != previous)) {
+                    seen[j] = 1;
+                    q[n] = j;
+                    first[n] = i ? first[i] : d;
+                    depth[n++] = depth[i]+1;
+                }
+            }
+        }
+        return -1;
+    }
 };
 static_assert(sizeof(Board) == 231);
 API void encode(int n, const Board *b, U *x, int *ids) {
@@ -107,20 +145,25 @@ struct Node {
     int win = -1;
 
     // A proved one-action win needs no further exploration at the root.
-    void solve(const Board &b) {
+    void solve(const Board &b, int previous, bool last_action) {
+        win = b.capture(previous);
+        if (win >= 0) return;
+        int best = -2;
         for (int i = 4; i < 20; ++i) if (edges[i].move >= 0) {
             Board next = b;
             next.step(edges[i].move);
-            if (next.area[b.t] > next.area[b.t^1]) {
-                win = i;
-                break;
-            }
+            if (!next.area[0]) continue;
+            int diff = next.area[b.t] - next.area[b.t^1];
+            if (diff > 0) { win = i; break; }
+            // Any separation, including a loss, beats an unresolved cutoff.
+            int score = diff == 0 ? 0 : -1;
+            if (last_action && score > best) { win = i; best = score; }
         }
     }
 
     void expand(const Board &b, const float *logits, const float *noise, int previous) {
         float peak = -1e30f, total = 0, mass = 0;
-        value = logits[A];
+        value = logits[A] - logits[A+1];
         for (int i = 0; i < A; ++i) {
             edges[i].move = b.action(i);
             // Walking straight back spends two AP for the same position.
@@ -156,54 +199,67 @@ struct Tree {
     std::vector<Node> nodes;
     std::vector<std::pair<Edge*, int>> path;
     Board root, leaf;
-    int next, previous;
+    int next, previous, turns, left;
+    float penalty;
+    bool solved;
     void descend(float cpuct) {
         path.clear();
         leaf = root;
+        left = turns;
         next = 0;
         while (next >= 0) {
             auto &edge = nodes[next].select(cpuct);
             path.emplace_back(&edge, leaf.t);
             previous = edge.move < 225 && leaf.ap > 1 ? leaf.p[leaf.t] : -1;
+            if (leaf.ap == 1 || edge.move == 675) --left;
             leaf.step(edge.move);
             next = edge.child;
         }
     }
-    void backup(float value) {
+    void backup(float value, float cost = 0) {
         // Each edge is valued from its actor's viewpoint, even mid-turn.
         for (auto &item : path) {
-            item.first->sum += item.second == leaf.t ? value : -value;
+            item.first->sum += (item.second == leaf.t ? value : -value) - cost;
             ++item.first->visits;
         }
     }
 };
 
 API Tree *begin_search(int n, int sims, const Board *boards, const float *pred,
-                       const float *noise, const int *previous) {
+                       const float *noise, const int *previous, const int *remaining, float penalty) {
     auto trees = new Tree[n];
     for (int i = 0; i < n; ++i) {
         auto &tree = trees[i];
         tree.root = boards[i];
+        tree.turns = remaining[i];
+        tree.penalty = penalty;
         tree.nodes.reserve(sims+1);
-        tree.nodes.emplace_back().expand(tree.root, pred+i*(A+1), noise ? noise+i*A : nullptr,
+        tree.nodes.emplace_back().expand(tree.root, pred+i*(A+2), noise ? noise+i*A : nullptr,
                                          previous ? previous[i] : -1);
-        tree.nodes.front().solve(tree.root);
+        tree.nodes.front().solve(tree.root, previous ? previous[i] : -1, tree.turns == 1 && tree.root.ap == 1);
     }
     return trees;
 }
-API int leaves(Tree *trees, int n, float cpuct, U *features) {
+API int leaves(Tree *trees, int n, float cpuct, U *features, int *remaining) {
     #pragma omp parallel for num_threads(4) if(n >= 64)
     for (int i = 0; i < n; ++i) {
         auto &tree = trees[i];
         tree.descend(cpuct);
         auto &b = tree.leaf;
+        tree.solved = true;
         if (b.area[0]) {
             int diff = b.area[b.t] - b.area[1-b.t];
             tree.backup((diff > 0) - (diff < 0));
-        } else b.encode(features + F * i);
+        } else if (!tree.left) tree.backup(0, tree.penalty);
+        else if (b.capture(tree.previous) >= 0) tree.backup(1);
+        else {
+            tree.solved = false;
+            b.encode(features + F * i);
+        }
     }
     int count = 0;
-    for (int i = 0; i < n; ++i) if (!trees[i].leaf.area[0]) {
+    for (int i = 0; i < n; ++i) if (!trees[i].solved) {
+        remaining[count] = trees[i].left;
         if (count != i) memcpy(features + F*count, features + F*i, F);
         ++count;
     }
@@ -212,11 +268,11 @@ API int leaves(Tree *trees, int n, float cpuct, U *features) {
 API void expand(Tree *trees, int n, const float *pred) {
     for (int i = 0; i < n; ++i) {
         auto &tree = trees[i];
-        if (tree.leaf.area[0]) continue;
+        if (tree.solved) continue;
         tree.path.back().first->child = tree.nodes.size();
         tree.nodes.emplace_back().expand(tree.leaf, pred, nullptr, tree.previous);
-        tree.backup(pred[A]);
-        pred += A+1;
+        tree.backup(pred[A], pred[A+1]);
+        pred += A+2;
     }
 }
 API void stats(Tree *trees, int n, float *visits, float *sums) {

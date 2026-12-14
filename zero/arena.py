@@ -73,7 +73,8 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14'):
                         turns[i] += 1
                 else:
                     b = boards[idx]
-                    legal, pi, _ = search(b, predictor, sims, previous=previous[idx])
+                    legal, pi, _ = search(b, predictor, sims, previous=previous[idx],
+                                          remaining=limit-turns[idx])
                     moves = legal[np.arange(len(idx)), pi.argmax(1)]
                     previous[idx] = previous_cells(b, moves)
                     advance(b, moves)
@@ -103,7 +104,7 @@ if __name__ == '__main__':
     import hashlib
     from pathlib import Path
     import torch
-    from core import network
+    from core import network, restore
     p = argparse.ArgumentParser()
     p.add_argument('model', type=Path)
     p.add_argument('output', type=Path)
@@ -119,7 +120,7 @@ if __name__ == '__main__':
         subprocess.run(['node', '-e', "if(!require('./az/game').engine.playLevel) process.exit(1)"],
                        cwd=ROOT, check=True)
     model = network('cuda')
-    model.load_state_dict(torch.load(args.model, weights_only=True, map_location='cpu'))
+    restore(model, args.model)
     result = arena(model, args.games, args.sims, args.seed, args.limit, baseline=args.opponent)
     result.update(opponent=args.opponent, model=hashlib.sha256(args.model.read_bytes()).hexdigest())
     with args.output.open('x') as f:

@@ -9,7 +9,7 @@ import numpy as np
 import torch
 
 from arena import arena, verify
-from core import network
+from core import PENALTY, network, restore
 from fit import fit
 from play import generate
 
@@ -24,9 +24,21 @@ def replay(paths):
     for path in paths:
         with np.load(path) as data:
             b, pi, z, groups = [data[k] for k in ('b', 'pi', 'z', 'groups')]
+            if 'remaining' in data:
+                remaining = data['remaining']
+            else:
+                # Recover the pre-action clock from older time-ordered batches.
+                report = json.loads((path.parent/'result.json').read_text())['selfplay']
+                clock = np.full(report['games'], report['limit'], np.int32)
+                remaining = np.empty(len(b), np.int32)
+                for i, g in enumerate(groups):
+                    remaining[i] = clock[g]
+                    clock[g] -= int(b[i, 228] == 5)
+                # A turn starts at AP=5, so its other steps share that clock.
+                remaining += (b[:, 228] < 5)
         if not len(b):
             continue
-        batches.append((b, pi, z, groups + offset))
+        batches.append((b, pi, z, groups + offset, remaining))
         offset += int(groups.max()) + 1
     if not batches:
         raise ValueError('no games reached separation')
@@ -43,7 +55,7 @@ def run(args):
     if (out/'result.json').exists():
         raise FileExistsError('completed round, use another directory')
     if args.parent:
-        parent.load_state_dict(torch.load(args.parent, map_location='cpu', weights_only=True))
+        restore(parent, args.parent)
     else:
         torch.save(parent.state_dict(), out/'initial.pt')
     parent_hash = sha(args.parent or out/'initial.pt')
@@ -51,7 +63,7 @@ def run(args):
     if not (out/'samples.npz').exists():
         generate(parent, out, parent_hash, **params)
     info = json.loads((out/'selfplay.json').read_text())
-    if any(info[k] != v for k, v in params.items()) or info['parent'] != parent_hash:
+    if any(info[k] != v for k, v in params.items()) or info['parent'] != parent_hash or info.get('penalty') != PENALTY:
         raise ValueError('self-play configuration mismatch')
     checked = verify(json.loads((out/'games.json').read_text()), info['areas'])
     print(checked, flush=True)
