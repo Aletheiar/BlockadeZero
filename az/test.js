@@ -62,6 +62,13 @@ if(model.config?.mixed) {
   assert(agent.planner.race(bridge,0)<0);
   const won=check(bridge,1,agent.search(bridge,1).path);
   assert.deepEqual(won.end,[105,120]);
+  for(let remaining=0;remaining<=5;remaining++) {
+    for(const state of [s,bridge,e.init()]) {
+      const choice=agent.search(state,1,{remaining,sims:24});
+      assert(choice.path.length<=remaining);
+      check(state,1,choice.path);
+    }
+  }
 }
 for(const [a,b] of [[0,1],[31,16],[221,224],[112,113]]) {
   const s=e.init(); s.p=[a,b];

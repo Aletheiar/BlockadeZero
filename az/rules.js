@@ -91,10 +91,10 @@ function capture(s,t) {
 }
 // Contract all edges outside the construction zone. Enumerate only partitions
 // of the resulting small graph, then replay the cut in legal construction order.
-function cuts(s,t) {
+function cuts(s,t,budget=5) {
   const rival=s.p[t^1];
   let draw=null;
-  for(const [cell,path] of routes(s,t,4)) {
+  for(const [cell,path] of routes(s,t,budget-1)) {
     const zone=[cell];
     for(const z of graph[cell]) if(!s.w[z.id]) zone.push(z.to);
     const labels=new Int16Array(CELLS);
@@ -113,9 +113,9 @@ function cuts(s,t) {
       const inside=[],outer=[];
       for(const {id,bits,inner} of links) {
         if((set&bits)!==0 && (set&bits)!==bits) (inner?inside:outer).push(id);
-        if(inside.length+outer.length>5-path.length) break;
+        if(inside.length+outer.length>budget-path.length) break;
       }
-      if(path.length+inside.length+outer.length>5) continue;
+      if(path.length+inside.length+outer.length>budget) continue;
       const end=run(s,t,[...path,...outer,...inside]);
       if(end?.score===1) return end;
       if(end?.score===0) draw=end;

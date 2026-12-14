@@ -4,6 +4,16 @@
 
 为 [15×15 封锁游戏](https://blockade-grid15.zhangshunhan2536.chatgpt.site/) 制作的离线对手。默认使用第 14 代。独立评测中对本地原版 LV3 为 **54 胜 6 负**，对第 13 代为 **22 胜 2 负，8 局到达上限**。
 
+## 在原站看推荐点位
+
+1. 在装有 Tampermonkey 的浏览器中点击 [安装 BlockadeZero 用户脚本](https://raw.githubusercontent.com/Aletheiar/BlockadeZero/main/BlockadeZero.user.js)，确认安装，刷新 [封锁游戏](https://blockade-grid15.zhangshunhan2536.chatgpt.site/)。
+2. 进入练习局，轮到你时看「推荐点位」。紫色圆环表示移动目标，紫色线段表示筑墙位置。坐标顺序为横列、纵行，均从 1 开始。展开「查看本回合路线」可看剩余步骤。偏离路线或悔棋会重新匹配局面，点击「重算」可主动刷新。
+3. 原站封口后仍可悔棋，确认回合才会结算。脚本显示双方可达面积，提示确认或撤回。对局结束后点击「赛后复盘」，拖动滑块查看各步行动前的推荐。退出复盘恢复原棋盘。
+
+脚本内置第 14 代模型，用浏览器 Worker 本地计算。只读取页面上的棋局信息，不上传棋谱，不自动操作，也不需要登录。建议用于练习与赛后分析。真人对战使用前请遵守站点规则并征得对方同意。页面结构和规则更新可能影响兼容性。若安装链接只打开源码，可以在 Tampermonkey 新建脚本并粘贴全部内容。
+
+源文件在 `az/hints.js`、`az/hint-worker.js` 和 `az/build-hints.js`。修改后运行 `node az/build-hints.js` 重新生成单文件，发布时同时更新脚本版本号和 GitHub 上的安装文件。可运行 `python az/hints_test.py` 在本地页面测试，或加 `--site` 在网站匿名同机练习中验证。
+
 ## 立即对战
 
 用 Edge 或 Chrome 打开 PlayZero.html，无需账号、服务器或 GPU。默认执 A 先手。切换执子后点击「重新开始」。点击圆点移动，点击金色虚线筑墙。每回合最多 5 步，可以提前结束。双方一旦被墙隔开，可达面积更大的一方获胜，无人区不计分。

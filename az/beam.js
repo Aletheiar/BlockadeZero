@@ -83,11 +83,11 @@ function makePlanner(game, weights, random, helpers) {
     }
     return {v,d,unsafe:d+g<=6,cost:d+h-1};
   }
-  function beam(s,t,width,history) {
+  function beam(s,t,width,history,budget=5) {
     const u=1-t;
     const seen=new Set(),all=[];
     let level=[{s,path:[],visited:[s.p[t]],walls:[],link:0}];
-    for(let ap=1;ap<=5;ap++) {
+    for(let ap=1;ap<=budget;ap++) {
       const next=[];
       for(const z of level) for(const m of legal(z.s,t)) {
         const move=m<225;
@@ -111,7 +111,7 @@ function makePlanner(game, weights, random, helpers) {
         const link=z.link+(move?0:joint(z.s.w,m));
         const bonus=(K.link??1.4)*link+(K.wall??0.35)*walls.length;
         const v=f.v+bonus;
-        const rank=v-(f.unsafe?ap===5?500:10:0)+(f.cost<=5-ap?1000:0)+random()*(K.jitter??0.6);
+        const rank=v-(f.unsafe?ap===budget?500:10:0)+(f.cost<=budget-ap?1000:0)+random()*(K.jitter??0.6);
         next.push({s:r,path:z.path.concat(m),rank,v,unsafe:f.unsafe,link,walls,
           visited:move?z.visited.concat(i):z.visited});
       }
@@ -147,15 +147,19 @@ function makePlanner(game, weights, random, helpers) {
     return list;
   }
 
-  function plan(s,t,{history=[],sims=96,noise=false,temperature=0}={}) {
+  function plan(s,t,{history=[],sims=96,noise=false,temperature=0,remaining=5}={}) {
+    if(!Number.isInteger(remaining)||remaining<0||remaining>5) throw Error('Invalid action budget');
+    if(!remaining||s.end) return {path:[]};
     const u=1-t;
-    const forced=capture(s,t)||cuts(s,t);
+    const immediate=capture(s,t);
+    const finish=immediate&&immediate.path.length<=remaining?immediate:cuts(s,t,remaining);
+    const forced=finish&&finish.path.length<=remaining?finish:null;
     if(forced?.score>0) return {path:forced.path};
-    if(mixed) {
-      const win=mixed(s,t);
+    if(mixed&&remaining>=3) {
+      const win=mixed(s,t,remaining);
       if(win) return {path:win};
     }
-    const list=beam(s,t,K.width??22,history);
+    const list=beam(s,t,K.width??22,history,remaining);
     if(list[0]?.win) return {path:list[0].path};
     const top=rank(s,t,list.slice(0,K.pool??36));
     const options=[],perCell=new Map();

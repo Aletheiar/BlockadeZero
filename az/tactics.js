@@ -22,7 +22,7 @@ function makeTactics(game,adj) {
     }
     return n;
   }
-  function mixed(s,t) {
+  function mixed(s,t,budget=5) {
     const origin=s.p[t], goal=s.p[1-t];
     const w=s.w.slice(), route=[origin], walls=[];
     const total=flood(w,origin,-1);
@@ -99,9 +99,9 @@ function makeTactics(game,adj) {
           allowed[e]=1;
           for(const link of adj[j]) allowed[link[1]]=1;
         }
-        win=visit(i,5-depth);
+        win=visit(i,budget-depth);
       }
-      if(!win&&depth<3) for(const [j,e] of adj[i]) {
+      if(!win&&depth<budget-2) for(const [j,e] of adj[i]) {
         if(w[e]||j===goal||route.includes(j)) continue;
         route.push(j);
         win=walk(j,depth+1);
