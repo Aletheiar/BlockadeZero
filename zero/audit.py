@@ -1,0 +1,72 @@
+"""Replay a published round, independently recompute policy alignment and outcomes."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import numpy as np
+
+from arena import verify
+from core import advance, encode, start
+
+
+def audit(path):
+    report = Path(__file__).parent/'results'/f'{path.name}.json'
+    if report.exists():
+        for name, sha in json.loads(report.read_text())['sha256'].items():
+            f = path / name
+            if name == 'warm.pt' and not f.exists():
+                f = path.parent/name
+            if hashlib.sha256(f.read_bytes()).hexdigest() != sha:
+                raise ValueError(f'checksum mismatch: {f}')
+    result = json.loads((path/'result.json').read_text())
+    selfplay = result['selfplay']
+    games = json.loads((path/'games.json').read_text())
+    areas = np.array(selfplay['areas'])
+    assert verify(games, areas.tolist()) == result['verified']
+    for key in ('G14', 'previous'):
+        m = result[key]
+        verify(m['actions'], m['areas'])
+        a = np.array(m['areas'])
+        diff = (a[:, 0] - a[:, 1]) * (1 - 2 * (np.arange(len(a)) % 2))
+        assert m['wins'] == (diff > 0).sum() and m['losses'] == (diff < 0).sum()
+        assert m['capped'] == (a[:, 0] == 0).sum()
+        assert m['draws'] == ((diff == 0) & (a[:, 0] > 0)).sum()
+    with np.load(path/'samples.npz') as f:
+        b, pi, z, groups = [f[k] for k in ('b', 'pi', 'z', 'groups')]
+    assert np.allclose(pi.sum(1), 1) and np.isfinite(pi).all() and pi.min() >= 0
+    assert not pi[encode(b)[1] < 0].any()
+    counts = pi*selfplay['sims']
+    assert np.allclose(counts, counts.round(), atol=1e-5)
+    assert len(b) == selfplay['samples']
+    state = start(len(games))
+    previous = np.full(len(games), -1, dtype=int)
+    offset = reversals = walks = 0
+    for k in range(max(map(len, games))):
+        active = np.array([i for i, game in enumerate(games) if len(game) > k])
+        moves = np.array([games[i][k] for i in active])
+        done = areas[active, 0] != 0
+        selection = active[done]
+        sl = slice(offset, offset+len(selection))
+        assert np.array_equal(groups[sl], selection)
+        assert np.array_equal(state[selection], b[sl])
+        score = np.sign(areas[selection, 0] - areas[selection, 1])
+        assert np.array_equal(z[sl], np.where(b[sl, 227] == 0, score, -score))
+        reversals += int((moves == previous[active]).sum())
+        walks += int((moves < 225).sum())
+        before = state[active]
+        previous[active] = np.where((moves < 225) & (before[:, 228] > 1),
+                                    state[active, 225+before[:, 227]].astype(int), -1)
+        indices = advance(before, moves)
+        state[active] = before
+        assert (pi[sl][np.arange(len(selection)), indices[done]] > 0).all()
+        offset += len(selection)
+    assert offset == len(b) and np.array_equal(state[:, 229:], areas)
+    print(path.name, 'completed', selfplay['completed'], 'positions', offset,
+          'immediate returns', reversals, 'of', walks, 'walks')
+
+
+if __name__ == '__main__':
+    p = argparse.ArgumentParser()
+    p.add_argument('paths', type=Path, nargs='+')
+    for folder in p.parse_args().paths:
+        audit(folder)

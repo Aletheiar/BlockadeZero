@@ -28,7 +28,7 @@ def opening(seed):
     return moves
 
 
-def arena(model, games, sims, seed, limit, other=None):
+def arena(model, games, sims, seed, limit, other=None, baseline='G14'):
     if games % 2 or games < 2:
         raise ValueError('arena requires pairs')
     ids = np.arange(games)
@@ -42,9 +42,10 @@ def arena(model, games, sims, seed, limit, other=None):
         for move in records[i]:
             advance(boards[i:i+1], [move])
     turns = np.array([len(g)//5 for g in records])
-    proc = None
+    workers = []
     if other is None:
-        proc = subprocess.Popen(['node', JS], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        workers = [subprocess.Popen(['node', JS, baseline], text=True, stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE) for _ in range(min(4, games))]
     try:
         while True:
             active = (boards[:, 229] == 0) & (turns < limit)
@@ -57,8 +58,11 @@ def arena(model, games, sims, seed, limit, other=None):
                     continue
                 if predictor is None:
                     for i in idx:
+                        proc = workers[i % len(workers)]
                         req = dict(id=int(i), seed=seed+int(i)//2, moves=records[i])
                         print(json.dumps(req), file=proc.stdin, flush=True)
+                    for i in idx:
+                        proc = workers[i % len(workers)]
                         seq = json.loads(proc.stdout.readline())
                         for move in seq:
                             advance(boards[i:i+1], [move])
@@ -78,8 +82,9 @@ def arena(model, games, sims, seed, limit, other=None):
                     for i, m in zip(idx, moves):
                         records[i].append(int(m))
     finally:
-        if proc:
+        for proc in workers:
             proc.stdin.close()
+        for proc in workers:
             proc.wait()
             proc.stdout.close()
     areas = boards[:, 229:].astype(int)
@@ -88,6 +93,35 @@ def arena(model, games, sims, seed, limit, other=None):
     counts = dict(wins=int((diff > 0).sum()), losses=int((diff < 0).sum()),
                   draws=int(((diff == 0) & (areas[:, 0] > 0)).sum()),
                   capped=int((areas[:, 0] == 0).sum()))
-    print('G14' if other is None else 'parent', counts, flush=True)
+    print(baseline if other is None else 'parent', counts, flush=True)
     return dict(seed=seed, sims=sims, limit=limit, games=games, **counts,
                 areas=areas.tolist(), actions=records)
+
+
+if __name__ == '__main__':
+    import argparse
+    import hashlib
+    from pathlib import Path
+    import torch
+    from core import network
+    p = argparse.ArgumentParser()
+    p.add_argument('model', type=Path)
+    p.add_argument('output', type=Path)
+    p.add_argument('--opponent', choices=['G14', 'LV3'], default='G14')
+    p.add_argument('--games', type=int, default=8)
+    p.add_argument('--sims', type=int, default=64)
+    p.add_argument('--seed', type=int, default=351003)
+    p.add_argument('--limit', type=int, default=120)
+    args = p.parse_args()
+    if args.output.exists():
+        raise FileExistsError(args.output)
+    if args.opponent == 'LV3':
+        subprocess.run(['node', '-e', "if(!require('./az/game').engine.playLevel) process.exit(1)"],
+                       cwd=ROOT, check=True)
+    model = network('cuda')
+    model.load_state_dict(torch.load(args.model, weights_only=True, map_location='cpu'))
+    result = arena(model, args.games, args.sims, args.seed, args.limit, baseline=args.opponent)
+    result.update(opponent=args.opponent, model=hashlib.sha256(args.model.read_bytes()).hexdigest())
+    with args.output.open('x') as f:
+        json.dump(result, f)
+        f.write('\n')

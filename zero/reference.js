@@ -40,7 +40,8 @@ if(process.argv[2]==='verify') {
     if(!bots.has(id)) bots.set(id,create(e,model,rng(seed)));
     const {s,t,ap,history}=replay(moves);
     assert(!s.end && ap===5);
-    const seq=bots.get(id).search(s,t,{history,guard:true,sims:96}).path;
+    const seq=process.argv[2]==='LV3' ? e.playLevel(s,t,[],2,history)
+      : bots.get(id).search(s,t,{history,guard:true,sims:96}).path;
     assert(seq.length<=5);
     console.log(JSON.stringify(seq));
   });
