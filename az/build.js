@@ -3,7 +3,7 @@ const {read}=require('./game');
 const model=JSON.parse(fs.readFileSync(process.argv[2]||'model.json','utf8'));
 const sims=Number(process.argv[3]||96);
 if(!Number.isInteger(sims)||sims<1) throw Error('invalid simulations');
-const agent=['beam.js','agent.js'].map(name=>fs.readFileSync(path.join(__dirname,name),'utf8')).join('\n');
+const agent=['tactics.js','beam.js','agent.js'].map(name=>fs.readFileSync(path.join(__dirname,name),'utf8')).join('\n');
 const worker=read('engine.js')+'\n'+agent+'\n'+
   'const azBot=createAgent({edge,legal,step,stamp,capture,cuts},'+JSON.stringify(model)+');\n'+
   'function selectBot(s,t,w,level,history){return level===3?azBot.search(s,t,{history,guard:true,sims:'+sims+'}).path:playLevel(s,t,w,level,history)}';

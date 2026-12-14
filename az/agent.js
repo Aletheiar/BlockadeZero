@@ -31,13 +31,17 @@ function createAgent(game, weights, random = Math.random) {
     for(let k=0;k<n;k++) {
       const i=queue[k], next=d[i]+1;
       if(next>limit) break;
-      const row=adj[i];
-      for(let h=0;h<row.length;h++) {
-        const j=row[h][0];
-        if(d[j]===999 && j!==block && !w[row[h][1]]) {
-          parent[j]=i; d[j]=next; queue[n++]=j;
-        }
-      }
+      // Inline the four neighbour tests in the BFS hot loop. Keep the
+      // up/down/left/right order used by adj for deterministic paths.
+      const base=225+2*i, col=i%15;
+      let j=i-15;
+      if(i>=15&&d[j]===999&&j!==block&&!w[base-29]) {parent[j]=i;d[j]=next;queue[n++]=j;}
+      j=i+15;
+      if(i<210&&d[j]===999&&j!==block&&!w[base+1]) {parent[j]=i;d[j]=next;queue[n++]=j;}
+      j=i-1;
+      if(col&&d[j]===999&&j!==block&&!w[base-2]) {parent[j]=i;d[j]=next;queue[n++]=j;}
+      j=i+1;
+      if(col<14&&d[j]===999&&j!==block&&!w[base]) {parent[j]=i;d[j]=next;queue[n++]=j;}
     }
     return n;
   }

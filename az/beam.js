@@ -6,6 +6,47 @@ function makePlanner(game, weights, random, helpers) {
   const {features,network,adj,degree,distances,joint,center}=helpers;
   const da=new Int16Array(225), db=new Int16Array(225);
   const K=weights.config||{};
+  const mixed=K.mixed?(typeof makeTactics==='function'?makeTactics:require('./tactics'))(game,adj):null;
+  // On the path between the pawns, find every single wall that could
+  // end the game. Compare how soon the two players can reach a winning one.
+  const disc=new Int16Array(225),low=new Int16Array(225),size=new Int16Array(225);
+  const bridges=[];
+  function race(s,t) {
+    const a=s.p[t], b=s.p[1-t], w=s.w;
+    disc.fill(0);bridges.length=0;
+    let clock=0;
+    function dfs(i,prev) {
+      low[i]=disc[i]=++clock;
+      size[i]=1;
+      let rival=i===b;
+      for(const [j,e] of adj[i]) if(!w[e]&&j!==prev) {
+        if(disc[j]) low[i]=Math.min(low[i],disc[j]);
+        else {
+          const contains=dfs(j,i);
+          size[i]+=size[j];
+          low[i]=Math.min(low[i],low[j]);
+          if(contains) {
+            rival=true;
+            if(low[j]>disc[i]) bridges.push(i,j);
+          }
+        }
+      }
+      return rival;
+    }
+    dfs(a,-1);
+    if(!bridges.length) return 0;
+    distances(w,a,da);
+    distances(w,b,db);
+    let us=999,them=999;
+    for(let k=0;k<bridges.length;k+=2) {
+      const i=bridges[k], j=bridges[k+1];
+      if(size[j]*2<clock) us=Math.min(us,Math.max(1,da[i]));
+      if(size[j]*2>clock) them=Math.min(them,Math.max(1,db[j]));
+    }
+    if(us>18&&them>18) return 0;
+    const delta=Math.ceil(them/5)-Math.ceil(us/5);
+    return Math.max(-1,Math.min(1,delta-0.5))*Math.max(0,1-Math.min(us,them)/24);
+  }
   function assess(s,t) {
     const w=s.w,a=s.p[t],b=s.p[1-t];
     const n=distances(w,a,da,b),m=distances(w,b,db,a);
@@ -26,7 +67,20 @@ function makePlanner(game, weights, random, helpers) {
     }
     const control=0.22*area+0.055*spread+0.14*front+0.18*(n-m);
     const mobility=0.36*local+0.25*far+3*(g-h);
-    const v=control+mobility-1.0*center(a)-Math.max(0,d-5)*0.8;
+    let v=control+mobility-1.0*center(a)-Math.max(0,d-5)*0.8;
+    if(K.strategy) {
+      let secure=0,depth=0,owned=0;
+      for(let i=0;i<225;i++) {
+        const x=da[i],y=db[i];
+        if(x===y) continue;
+        secure+=(y-x>5)-(x-y>5);
+        depth+=Math.min(14,y)-Math.min(14,x);
+        owned+=x<y;
+      }
+      v=control+(K.mob??0.5)*mobility+(K.secure??0.3)*secure+
+        (K.depth??0.025)*depth+(K.owned??0.3)*owned-(K.center??0.6)*center(a)-
+        (K.dist??0.3)*Math.max(0,d-5);
+    }
     return {v,d,unsafe:d+g<=6,cost:d+h-1};
   }
   function beam(s,t,width,history) {
@@ -87,6 +141,7 @@ function makePlanner(game, weights, random, helpers) {
       z.input=input;
       z.prior=z.v/15;
       z.eval=z.v+(K.vScale??28)*value+(K.pScale??1.6)*policy;
+      if(K.race && f[0]*15>=6) z.eval+=K.race*race(z.s,t);
     }
     list.sort((a,b)=>b.eval-a.eval);
     return list;
@@ -96,15 +151,19 @@ function makePlanner(game, weights, random, helpers) {
     const u=1-t;
     const forced=capture(s,t)||cuts(s,t);
     if(forced?.score>0) return {path:forced.path};
+    if(mixed) {
+      const win=mixed(s,t);
+      if(win) return {path:win};
+    }
     const list=beam(s,t,K.width??22,history);
     if(list[0]?.win) return {path:list[0].path};
-    const top=rank(s,t,list.slice(0,36));
+    const top=rank(s,t,list.slice(0,K.pool??36));
     const options=[],perCell=new Map();
     const limit=Math.max(2,Math.min(14,Math.round(sims/12)));
     for(const z of top) {
       const i=z.s.p[t],n=perCell.get(i)||0;
       if(n>=2) continue;
-      if(capture(z.s,u)||cuts(z.s,u)?.score>0) continue;
+      if(capture(z.s,u)||cuts(z.s,u)?.score>0||mixed?.(z.s,u)) continue;
       perCell.set(i,n+1);
       options.push(z);
       if(options.length>=limit) break;
@@ -115,10 +174,17 @@ function makePlanner(game, weights, random, helpers) {
       if(reply[0]?.win) {z.final=-10000;continue;}
       const answers=rank(z.s,u,reply.slice(0,10));
       let worst=120;
+      let checked=0;
       for(const r of answers) {
         if(capture(r.s,t)) continue;
-        worst=-r.eval;
-        break;
+        if(!K.follow) {worst=-r.eval;break;}
+        if(cuts(r.s,t)?.score>0||mixed?.(r.s,t)) continue;
+        const follow=beam(r.s,t,K.follow);
+        if(follow[0]?.win) continue;
+        const response=rank(r.s,t,follow.slice(0,6)).find(p=>!capture(p.s,u));
+        const v=response?.eval??-100;
+        worst=Math.min(worst,(K.future??0.55)*v-(1-(K.future??0.55))*r.eval);
+        if(++checked>=(K.check??1)) break;
       }
       z.final=(K.mix??0.42)*z.eval+(1-(K.mix??0.42))*worst;
     }
@@ -135,6 +201,6 @@ function makePlanner(game, weights, random, helpers) {
     return {path:selected.path,value:Math.tanh(best/100),
       base:options[0].input.slice(0,24),rows:options.map((z,i)=>[z.input,z.prior,mass[i]/total])};
   }
-  return {plan,assess,beam};
+  return {plan,assess,beam,race};
 }
 if(typeof module!=='undefined') module.exports=makePlanner;

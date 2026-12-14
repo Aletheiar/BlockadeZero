@@ -45,10 +45,11 @@ with sync_playwright() as pw:
         if page.is_visible('#watch'):
             current=page.evaluate('JSON.stringify(s)')
             page.click('#watch')
-            assert page.locator('#games option').count()==100
+            count=page.locator('#games option').count()
+            assert count==page.evaluate('matches.length') and count>0
             assert page.evaluate('preview.end.join()===matches[0].area.join()')
-            page.select_option('#games',index=99)
-            assert page.evaluate('preview.end.join()===matches[99].area.join()')
+            page.select_option('#games',index=count-1)
+            assert page.evaluate('JSON.stringify(preview.end)===JSON.stringify(matches.at(-1).area)')
             page.click('#prev')
             assert page.evaluate('!preview.end')
             page.click('#next')

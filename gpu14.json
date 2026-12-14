@@ -1,0 +1,705 @@
+{
+  "generation": 14,
+  "modelHash": "48a2b06d68844e38c5558f83f61bb3d68eb3164b01fa3452be7fdfd21c430d8b",
+  "engineHash": "6739c6828440ee4f6ae253407dab51c781922fc380c55433f4063f4020eabcf8",
+  "training": {
+    "14": {
+      "torch": "2.9.1+cu128",
+      "device": "NVIDIA GeForce RTX 5070 Laptop GPU",
+      "train": 15229,
+      "validation": 1581,
+      "epoch": 23,
+      "before": [
+        0.12217386811971664,
+        0.12390437722206116
+      ],
+      "after": [
+        0.05051616579294205,
+        0.12103544920682907
+      ],
+      "peakMiB": 37.09228515625,
+      "seed": 14498,
+      "seconds": 6.697580814361572,
+      "folders": [
+        "runs\\self13"
+      ],
+      "games": 96,
+      "samples": 16810,
+      "truncated": 36,
+      "source": {
+        "out": "runs/self13",
+        "opponent": "self",
+        "workers": 14,
+        "games": 96,
+        "sims": 60,
+        "seed": 120098,
+        "limit": 220,
+        "guard": true,
+        "model": "runs/self13/model.json"
+      },
+      "config": {
+        "width": 12,
+        "reply": 4,
+        "jitter": 1.2
+      }
+    },
+    "15": {
+      "torch": "2.9.1+cu128",
+      "device": "NVIDIA GeForce RTX 5070 Laptop GPU",
+      "train": 33416,
+      "validation": 3758,
+      "epoch": 19,
+      "before": [
+        0.11199469119310379,
+        0.12152249366044998
+      ],
+      "after": [
+        0.10040479153394699,
+        0.12130486965179443
+      ],
+      "peakMiB": 62.25,
+      "seed": 14498,
+      "seconds": 6.002992153167725,
+      "folders": [
+        "runs\\self13",
+        "runs\\self14"
+      ],
+      "games": 96,
+      "samples": 20364,
+      "truncated": 29,
+      "source": {
+        "out": "runs/self14",
+        "opponent": "self",
+        "games": 96,
+        "sims": 60,
+        "seed": 177175,
+        "workers": 12,
+        "limit": 300,
+        "guard": true,
+        "model": "runs\\self14\\model.json"
+      },
+      "config": {
+        "strategy": true,
+        "mixed": true,
+        "link": 0.65,
+        "wall": 0.05,
+        "mix": 0.23,
+        "follow": 3,
+        "future": 0.48,
+        "reply": 4,
+        "depth": 0.02,
+        "secure": 0.25,
+        "mob": 0.65,
+        "dist": 0.65,
+        "race": 45,
+        "pool": 50,
+        "width": 14,
+        "jitter": 1.4
+      }
+    }
+  },
+  "experiments": {
+    "tune14-model": {
+      "out": "arena\\tune14-model",
+      "model": "runs/g14/model.json",
+      "opponent": "model",
+      "games": 20,
+      "sims": 96,
+      "workers": 12,
+      "limit": 300,
+      "seed": 190036,
+      "opening": 0,
+      "other": "runs/g13/model.json",
+      "results": {
+        "games": 20,
+        "win": 2,
+        "loss": 2,
+        "draw": 0,
+        "limit": 16,
+        "samples": 0,
+        "seconds": 29.939,
+        "A": {
+          "win": 0,
+          "loss": 0,
+          "draw": 0,
+          "limit": 10
+        },
+        "B": {
+          "win": 2,
+          "loss": 2,
+          "draw": 0,
+          "limit": 6
+        }
+      }
+    },
+    "g14-low-model": {
+      "out": "arena\\g14-low-model",
+      "model": "runs/g14/low.json",
+      "opponent": "model",
+      "games": 14,
+      "sims": 96,
+      "workers": 14,
+      "limit": 380,
+      "seed": 190036,
+      "opening": 0,
+      "other": "runs/g13/model.json",
+      "params": {
+        "strategy": true,
+        "mixed": true,
+        "link": -0.25,
+        "wall": -1.6,
+        "mix": 0.36,
+        "vScale": 20,
+        "pScale": 1.2
+      },
+      "results": {
+        "games": 14,
+        "win": 2,
+        "loss": 0,
+        "draw": 0,
+        "limit": 12,
+        "samples": 0,
+        "seconds": 26.306,
+        "A": {
+          "win": 2,
+          "loss": 0,
+          "draw": 0,
+          "limit": 5
+        },
+        "B": {
+          "win": 0,
+          "loss": 0,
+          "draw": 0,
+          "limit": 7
+        }
+      }
+    },
+    "g14-push-model": {
+      "out": "arena\\g14-push-model",
+      "model": "runs/g14/push.json",
+      "opponent": "model",
+      "games": 14,
+      "sims": 96,
+      "workers": 14,
+      "limit": 380,
+      "seed": 190036,
+      "opening": 0,
+      "other": "runs/g13/model.json",
+      "params": {
+        "strategy": true,
+        "mixed": true,
+        "link": 0.6,
+        "wall": 0.2,
+        "depth": 0.055,
+        "secure": 0.65,
+        "owned": 0.1,
+        "mob": 0.3,
+        "vScale": 22,
+        "mix": 0.3
+      },
+      "results": {
+        "games": 14,
+        "win": 2,
+        "loss": 0,
+        "draw": 0,
+        "limit": 12,
+        "samples": 0,
+        "seconds": 27.214,
+        "A": {
+          "win": 1,
+          "loss": 0,
+          "draw": 0,
+          "limit": 6
+        },
+        "B": {
+          "win": 1,
+          "loss": 0,
+          "draw": 0,
+          "limit": 6
+        }
+      }
+    },
+    "g14-fast-model": {
+      "out": "arena\\g14-fast-model",
+      "model": "runs/g14/fast.json",
+      "opponent": "model",
+      "games": 14,
+      "sims": 96,
+      "workers": 14,
+      "limit": 380,
+      "seed": 190036,
+      "opening": 0,
+      "other": "runs/g13/model.json",
+      "params": {
+        "strategy": true,
+        "mixed": true,
+        "link": 1.2,
+        "wall": 1.25,
+        "depth": 0,
+        "secure": 0.1,
+        "owned": 0.1,
+        "dist": 1.6,
+        "mob": 0.85,
+        "vScale": 18,
+        "mix": 0.5
+      },
+      "results": {
+        "games": 14,
+        "win": 3,
+        "loss": 3,
+        "draw": 0,
+        "limit": 8,
+        "samples": 0,
+        "seconds": 23.873,
+        "A": {
+          "win": 3,
+          "loss": 1,
+          "draw": 0,
+          "limit": 3
+        },
+        "B": {
+          "win": 0,
+          "loss": 2,
+          "draw": 0,
+          "limit": 5
+        }
+      }
+    },
+    "g14-race-model": {
+      "out": "arena\\g14-race-model",
+      "model": "runs/g14/race.json",
+      "opponent": "model",
+      "games": 14,
+      "sims": 96,
+      "workers": 14,
+      "limit": 380,
+      "seed": 190036,
+      "opening": 0,
+      "other": "runs/g13/model.json",
+      "params": {
+        "strategy": true,
+        "mixed": true,
+        "link": 0.15,
+        "wall": -0.4,
+        "mix": 0.4,
+        "vScale": 22,
+        "pScale": 1.6,
+        "depth": 0.02,
+        "secure": 0.25,
+        "mob": 0.65,
+        "dist": 0.65,
+        "race": 75,
+        "pool": 80
+      },
+      "results": {
+        "games": 14,
+        "win": 1,
+        "loss": 0,
+        "draw": 0,
+        "limit": 13,
+        "samples": 0,
+        "seconds": 24.232,
+        "A": {
+          "win": 1,
+          "loss": 0,
+          "draw": 0,
+          "limit": 6
+        },
+        "B": {
+          "win": 0,
+          "loss": 0,
+          "draw": 0,
+          "limit": 7
+        }
+      }
+    },
+    "g14-deep-model": {
+      "out": "arena\\g14-deep-model",
+      "model": "runs/g14/deep.json",
+      "opponent": "model",
+      "games": 14,
+      "sims": 96,
+      "workers": 14,
+      "limit": 380,
+      "seed": 190036,
+      "opening": 0,
+      "other": "runs/g13/model.json",
+      "params": {
+        "strategy": true,
+        "mixed": true,
+        "link": 0.65,
+        "wall": 0.05,
+        "mix": 0.23,
+        "follow": 4,
+        "future": 0.48,
+        "reply": 6,
+        "depth": 0.02,
+        "secure": 0.25,
+        "mob": 0.65,
+        "dist": 0.65,
+        "race": 45,
+        "pool": 50
+      },
+      "results": {
+        "games": 14,
+        "win": 7,
+        "loss": 0,
+        "draw": 0,
+        "limit": 7,
+        "samples": 0,
+        "seconds": 57.023,
+        "A": {
+          "win": 4,
+          "loss": 0,
+          "draw": 0,
+          "limit": 3
+        },
+        "B": {
+          "win": 3,
+          "loss": 0,
+          "draw": 0,
+          "limit": 4
+        }
+      }
+    },
+    "g15-deep-model": {
+      "out": "arena\\g15-deep-model",
+      "model": "runs/g15/deep.json",
+      "opponent": "model",
+      "games": 14,
+      "sims": 96,
+      "workers": 14,
+      "limit": 380,
+      "seed": 190036,
+      "opening": 0,
+      "other": "models/G13.json",
+      "params": {
+        "strategy": true,
+        "mixed": true,
+        "link": 0.65,
+        "wall": 0.05,
+        "mix": 0.23,
+        "follow": 4,
+        "future": 0.48,
+        "reply": 6,
+        "depth": 0.02,
+        "secure": 0.25,
+        "mob": 0.65,
+        "dist": 0.65,
+        "race": 45,
+        "pool": 50
+      },
+      "results": {
+        "games": 14,
+        "win": 6,
+        "loss": 2,
+        "draw": 1,
+        "limit": 5,
+        "samples": 0,
+        "seconds": 23.532,
+        "A": {
+          "win": 2,
+          "loss": 2,
+          "draw": 1,
+          "limit": 2
+        },
+        "B": {
+          "win": 4,
+          "loss": 0,
+          "draw": 0,
+          "limit": 3
+        }
+      }
+    },
+    "deep14lv-lv3": {
+      "out": "arena\\deep14lv-lv3",
+      "model": "runs/g14/deep.json",
+      "opponent": "lv3",
+      "games": 12,
+      "sims": 96,
+      "workers": 8,
+      "limit": 300,
+      "seed": 640031,
+      "opening": 0,
+      "params": {
+        "strategy": true,
+        "mixed": true,
+        "link": 0.65,
+        "wall": 0.05,
+        "mix": 0.23,
+        "follow": 4,
+        "future": 0.48,
+        "reply": 6,
+        "depth": 0.02,
+        "secure": 0.25,
+        "mob": 0.65,
+        "dist": 0.65,
+        "race": 45,
+        "pool": 50
+      },
+      "results": {
+        "games": 12,
+        "win": 11,
+        "loss": 1,
+        "draw": 0,
+        "limit": 0,
+        "samples": 0,
+        "seconds": 44.884,
+        "A": {
+          "win": 6,
+          "loss": 0,
+          "draw": 0,
+          "limit": 0
+        },
+        "B": {
+          "win": 5,
+          "loss": 1,
+          "draw": 0,
+          "limit": 0
+        }
+      }
+    },
+    "deep15lv-lv3": {
+      "out": "arena\\deep15lv-lv3",
+      "model": "runs/g15/deep.json",
+      "opponent": "lv3",
+      "games": 12,
+      "sims": 96,
+      "workers": 12,
+      "limit": 300,
+      "seed": 640031,
+      "opening": 0,
+      "params": {
+        "strategy": true,
+        "mixed": true,
+        "link": 0.65,
+        "wall": 0.05,
+        "mix": 0.23,
+        "follow": 4,
+        "future": 0.48,
+        "reply": 6,
+        "depth": 0.02,
+        "secure": 0.25,
+        "mob": 0.65,
+        "dist": 0.65,
+        "race": 45,
+        "pool": 50
+      },
+      "results": {
+        "games": 12,
+        "win": 11,
+        "loss": 1,
+        "draw": 0,
+        "limit": 0,
+        "samples": 0,
+        "seconds": 18.02,
+        "A": {
+          "win": 6,
+          "loss": 0,
+          "draw": 0,
+          "limit": 0
+        },
+        "B": {
+          "win": 5,
+          "loss": 1,
+          "draw": 0,
+          "limit": 0
+        }
+      }
+    },
+    "finals14-model": {
+      "out": "arena\\finals14-model",
+      "model": "runs/g14/deep.json",
+      "opponent": "model",
+      "games": 32,
+      "sims": 96,
+      "workers": 16,
+      "limit": 500,
+      "seed": 9102704,
+      "opening": 0,
+      "other": "models/G13.json",
+      "params": {
+        "strategy": true,
+        "mixed": true,
+        "link": 0.65,
+        "wall": 0.05,
+        "mix": 0.23,
+        "follow": 4,
+        "future": 0.48,
+        "reply": 6,
+        "depth": 0.02,
+        "secure": 0.25,
+        "mob": 0.65,
+        "dist": 0.65,
+        "race": 45,
+        "pool": 50
+      },
+      "results": {
+        "games": 32,
+        "win": 22,
+        "loss": 2,
+        "draw": 0,
+        "limit": 8,
+        "samples": 0,
+        "seconds": 46.043,
+        "A": {
+          "win": 10,
+          "loss": 2,
+          "draw": 0,
+          "limit": 4
+        },
+        "B": {
+          "win": 12,
+          "loss": 0,
+          "draw": 0,
+          "limit": 4
+        }
+      }
+    },
+    "finals14-lv3": {
+      "out": "arena\\finals14-lv3",
+      "model": "runs/g14/deep.json",
+      "opponent": "lv3",
+      "games": 36,
+      "sims": 96,
+      "workers": 14,
+      "limit": 300,
+      "seed": 583048,
+      "opening": 0,
+      "params": {
+        "strategy": true,
+        "mixed": true,
+        "link": 0.65,
+        "wall": 0.05,
+        "mix": 0.23,
+        "follow": 4,
+        "future": 0.48,
+        "reply": 6,
+        "depth": 0.02,
+        "secure": 0.25,
+        "mob": 0.65,
+        "dist": 0.65,
+        "race": 45,
+        "pool": 50
+      },
+      "results": {
+        "games": 36,
+        "win": 33,
+        "loss": 3,
+        "draw": 0,
+        "limit": 0,
+        "samples": 0,
+        "seconds": 48.469,
+        "A": {
+          "win": 16,
+          "loss": 2,
+          "draw": 0,
+          "limit": 0
+        },
+        "B": {
+          "win": 17,
+          "loss": 1,
+          "draw": 0,
+          "limit": 0
+        }
+      }
+    },
+    "varied14-lv3": {
+      "out": "arena\\varied14-lv3",
+      "model": "runs/g14/deep.json",
+      "opponent": "lv3",
+      "games": 24,
+      "sims": 96,
+      "workers": 14,
+      "limit": 300,
+      "seed": 1298007,
+      "opening": 2,
+      "params": {
+        "strategy": true,
+        "mixed": true,
+        "link": 0.65,
+        "wall": 0.05,
+        "mix": 0.23,
+        "follow": 4,
+        "future": 0.48,
+        "reply": 6,
+        "depth": 0.02,
+        "secure": 0.25,
+        "mob": 0.65,
+        "dist": 0.65,
+        "race": 45,
+        "pool": 50
+      },
+      "results": {
+        "games": 24,
+        "win": 21,
+        "loss": 3,
+        "draw": 0,
+        "limit": 0,
+        "samples": 0,
+        "seconds": 27.596,
+        "A": {
+          "win": 11,
+          "loss": 1,
+          "draw": 0,
+          "limit": 0
+        },
+        "B": {
+          "win": 10,
+          "loss": 2,
+          "draw": 0,
+          "limit": 0
+        }
+      }
+    },
+    "solo14-lv3": {
+      "out": "arena\\solo14-lv3",
+      "model": "runs/g14/deep.json",
+      "opponent": "lv3",
+      "games": 16,
+      "sims": 96,
+      "workers": 8,
+      "limit": 300,
+      "seed": 953200,
+      "opening": 0,
+      "portable": true,
+      "params": {
+        "strategy": true,
+        "mixed": true,
+        "link": 0.65,
+        "wall": 0.05,
+        "mix": 0.23,
+        "follow": 4,
+        "future": 0.48,
+        "reply": 6,
+        "depth": 0.02,
+        "secure": 0.25,
+        "mob": 0.65,
+        "dist": 0.65,
+        "race": 45,
+        "pool": 50
+      },
+      "results": {
+        "games": 16,
+        "win": 16,
+        "loss": 0,
+        "draw": 0,
+        "limit": 0,
+        "samples": 0,
+        "seconds": 35.299,
+        "A": {
+          "win": 8,
+          "loss": 0,
+          "draw": 0,
+          "limit": 0
+        },
+        "B": {
+          "win": 8,
+          "loss": 0,
+          "draw": 0,
+          "limit": 0
+        }
+      }
+    }
+  }
+}

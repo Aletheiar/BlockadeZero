@@ -54,14 +54,14 @@ hr{margin:14px 0}#message{min-height:0}
 <p id="message" aria-live="polite"></p>
 <hr>
 <div class="row"><select id="side" aria-label="执子"><option value="0">我执 A 先手</option><option value="1">我执 B 后手</option></select><button id="restart">重新开始</button></div>
-<button id="watch" hidden>查看 LV3 对战回放</button>
+<button id="watch" hidden>查看实战回放</button>
 <details open><summary>如何获胜</summary>
 <p>每回合最多 5 步，移动或筑一面墙各用 1 步。可以提前结束。你能在自己和无墙相邻格的周围筑墙。</p>
 <p>当双方被墙隔开，能到达的格子更多的一方获胜。无人区不计分。离线练习不限时。</p>
 </details>
 </div>
 <div id="review" hidden>
-<small>实战回放　/　BLOCKADEZERO × LV3</small>
+<small id="opponent">实战回放</small>
 <h1 id="score"></h1>
 <select id="games" aria-label="选择测试棋局"></select>
 <p id="result"></p>
@@ -188,15 +188,17 @@ function loadMatch() {
     frames.push(position);
   }
   $('score').textContent=g.area?'A '+g.area[0]+'　·　B '+g.area[1]:'未分胜负';
-  $('result').textContent='Zero 执 '+'AB'[g.side]+'，LV3 执 '+'BA'[g.side]+'。'+
-    (g.opening?'双方第一回合随机移动。':'标准开局。')+'终局色块表示双方可达区域。';
+  const name=g.opponent||'LV3';
+  $('opponent').textContent='实战回放　/　BLOCKADEZERO × '+name;
+  $('result').textContent='Zero 执 '+'AB'[g.side]+'，'+name+' 执 '+'BA'[g.side]+'。'+
+    (g.opening?'双方第一回合随机移动。':'标准开局。')+(g.area?'终局色块表示双方可达区域。':'抵达回合上限，未分胜负。');
   $('slider').max=g.turns;seek(g.turns);
 }
 if(matches.length) {
   $('watch').hidden=false;
   for(const [i,g] of matches.entries()) {
     const label=!g.area?'截断':g.result===1?'胜':g.result===-1?'负':'和';
-    $('games').add(new Option('#'+(i+1)+'　'+(g.opening?'变式':'标准')+' · Zero 执 '+'AB'[g.side]+' · '+label+' · '+g.turns+' 回合'));
+    $('games').add(new Option('#'+(i+1)+'　'+(g.opponent||'LV3')+' · '+(g.opening?'变式':'标准')+' · '+'AB'[g.side]+' · '+label+' · '+g.turns+' 回合'));
   }
 }
 $('watch').onclick=()=>{

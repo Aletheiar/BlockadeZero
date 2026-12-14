@@ -14,14 +14,14 @@ function rng(seed) {
     return ((z^(z>>>14))>>>0)/4294967296;
   };
 }
-function play(cfg,index,weights) {
+function play(cfg,index,weights,opponentWeights=null) {
   const training=cfg.opponent==='self', side=index%2;
   const seed=cfg.seed+(training?index:Math.floor(index/2));
   if(cfg.noNet) {
     assert.equal(weights.planner,'beam');
     weights={...weights,config:{...weights.config,pScale:0,vScale:0}};
   }
-  const random=rng(seed), bot=create(cfg.portable?require('./rules'):e,weights,random), baseline=create(e,null,rng(seed+12345));
+  const random=rng(seed), bot=create(cfg.portable?require('./rules'):e,weights,random), baseline=create(e,opponentWeights,rng(seed+12345));
   const open=rng(seed+991), opponent=rng(seed+1234);
   let s=e.init(), result=0, k=0;
   const history=[],turns=[],samples=[];
@@ -48,7 +48,7 @@ function play(cfg,index,weights) {
       seq=bot.search(s,t,{history,sims:cfg.sims,guard:true}).path;
     } else if(cfg.opponent==='random') {
       seq=choose(s,t,opponent);
-    } else if(cfg.opponent==='prior') {
+    } else if(cfg.opponent==='prior'||cfg.opponent==='model') {
       seq=baseline.search(s,t,{history,sims:cfg.sims,guard:true}).path;
     } else {
       assert(/^lv[123]$/.test(cfg.opponent));
@@ -111,6 +111,7 @@ if(isMainThread && require.main===module) {
   }
 } else if(!isMainThread) {
   const weights=workerData.model?JSON.parse(fs.readFileSync(workerData.model,'utf8')):null;
-  parentPort.on('message',i=>i<0?parentPort.close():parentPort.postMessage(play(workerData,i,weights)));
+  const other=workerData.other?JSON.parse(fs.readFileSync(workerData.other,'utf8')):null;
+  parentPort.on('message',i=>i<0?parentPort.close():parentPort.postMessage(play(workerData,i,weights,other)));
 }
 module.exports={rng,play};

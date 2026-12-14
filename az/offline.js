@@ -6,7 +6,7 @@ const evidence=fs.existsSync(records)?JSON.parse(fs.readFileSync(records,'utf8')
 const hash=require('node:crypto').createHash('sha256').update(JSON.stringify(weights)).digest('hex');
 const games=evidence?.modelHash===hash?evidence.games:[];
 const core='const module={};\n'+read('rules.js')+'\nconst game=module.exports;\n';
-const worker=core+read('beam.js')+'\n'+read('agent.js')+'\nconst bot=createAgent(game,'+JSON.stringify(weights)+');\n'+
+const worker=core+read('tactics.js')+'\n'+read('beam.js')+'\n'+read('agent.js')+'\nconst bot=createAgent(game,'+JSON.stringify(weights)+');\n'+
   'onmessage=({data})=>postMessage(bot.search(data.s,data.t,{history:data.history,sims:96,guard:true}).path);';
 const html=read('play.html')
   .replace('<!doctype html>',()=> '<!doctype html>\n<!--\n'+read('../LICENSE')+'\n-->')

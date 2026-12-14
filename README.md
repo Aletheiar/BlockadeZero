@@ -1,27 +1,29 @@
 # BlockadeZero
 
-[下载离线对战与 100 局回放](https://github.com/Aletheiar/BlockadeZero/releases/latest/download/PlayZero.html) · [评测棋谱](evaluation.json) · [训练记录](gpu13.json)
+[下载离线对战与 92 局回放](https://github.com/Aletheiar/BlockadeZero/releases/latest/download/PlayZero.html) · [评测棋谱](evaluation.json) · [训练记录](gpu14.json)
 
-为 [15×15 封锁游戏](https://blockade-grid15.zhangshunhan2536.chatgpt.site/) 制作的离线对手。第 13 代采用 AlphaZero 式自战数据、GPU 训练的策略与价值网络，以及允许移动和筑墙交替进行的束搜索。针对本地协作包的原版 LV3，独立评测 **100 局，93 胜 7 负**。
+为 [15×15 封锁游戏](https://blockade-grid15.zhangshunhan2536.chatgpt.site/) 制作的离线对手。默认使用第 14 代。独立评测中对本地原版 LV3 为 **54 胜 6 负**，对第 13 代为 **22 胜 2 负，8 局到达上限**。
 
 ## 立即对战
 
 用 Edge 或 Chrome 打开 PlayZero.html，无需账号、服务器或 GPU。默认执 A 先手。切换执子后点击「重新开始」。点击圆点移动，点击金色虚线筑墙。每回合最多 5 步，可以提前结束。双方一旦被墙隔开，可达面积更大的一方获胜，无人区不计分。
 
-点击「查看 LV3 对战回放」可选择任一测试对局，包含全部败局。默认展示终局，点击播放会从头回放。拖动进度条可以逐回合查看，返回练习会保留当前对局。
+点击「查看实战回放」可选择任一测试对局，包含全部败局。默认展示终局，点击播放会从头回放。拖动进度条可以逐回合查看，返回练习会保留当前对局。
 
-## 第 13 代实测
+## 第 14 代实测
 
-| 开局 | 执 A 胜 / 负 | 执 B 胜 / 负 | 合计 | 胜率 |
-| --- | ---: | ---: | ---: | ---: |
-| 标准角落 | 30 / 0 | 28 / 2 | 58 / 60 | 96.7% |
-| 双方各随机移动一回合 | 17 / 3 | 18 / 2 | 35 / 40 | 87.5% |
-| 总计 | 47 / 3 | 46 / 4 | 93 / 100 | 93.0% |
+| 对手与开局 | 胜 | 负 | 平 | 到达上限 | 上限 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LV3 标准开局 | 33 | 3 | 0 | 0 | 300 |
+| LV3 双方各随机移动一回合 | 21 | 3 | 0 | 0 | 300 |
+| 第 13 代标准开局 | 22 | 2 | 0 | 8 | 500 |
 
-- 训练和最初 12 局试跑完成后，固定模型与搜索参数，换用两组新种子。每个种子交换先后手。变式开局的两方各连续随机移动 5 步，不筑墙，同一对测试复用开局。所有对局从标准角落状态出发，300 回合上限内全部隔离，无和局或截断，100 份棋谱互不重复。
-- 对手是协作包 engine.js 的原始 `playLevel` 第三档。评测只在本机进行，无线上账号或计分。Agent 只使用规则与战术接口，不调用 LV3 的选招函数。结果限于这个对手和这些开局。
-- 对照测试使用标准开局前 24 局相同的种子。完整模型 23 胜 1 负，保留搜索并把策略和价值网络的评分权重置零后为 22 胜 2 负。这个样本不足以证明神经网络带来显著优势。搜索改进是重要因素。
-- 使用独立版的战术求解器对原版 LV3 另测 20 局，19 胜 1 负。它和原版的战术枚举顺序可能不同。该组及对照组均未并入主评测。
+全部对局按种子交换先后手，主评测独立于调参。第 14 代对第 13 代先手 10 胜 2 负、后手 12 胜 0 负，各有 4 局截断。独立版另测原版 LV3 为 16 胜 0 负。第 13 代历史 LV3 成绩为 93/100，本次为 54/60，种子不同，未证明对 LV3 的胜率有所提高。采用新版主要依据是新旧版本直接交锋。
+
+两批自战各 96 局，共 37,174 个搜索样本。第 14 代在第一批上训练 25 轮，选择验证集第 23 轮。第 15 代在两批数据上继续训练 20 轮，选第 19 轮。两代使用相同深度配置，对 LV3 筛选赛均为 11 胜 1 负。对 G13 的 14 局筛选赛中，G14 为 7 胜 0 负 7 截断，G15 为 6 胜 2 负 1 平 5 截断。保留了 [G13](models/G13.json) 和 [G15](models/G15.json) 权重。
+
+- 新版增加跨位置筑墙搜索，重放动作验证能否在 5 AP 内获胜。通过图的桥估算双方抢先封口的机会，并预判对方应手后的下一回合。束搜索会剪枝，可能遗漏好棋。
+- [训练与筛选记录](gpu14.json) 包含各实验配置。旧版可参阅 [G13 发布页](https://github.com/Aletheiar/BlockadeZero/releases/tag/v0.2.0) 和 [历史指标](gpu13.json)。
 
 ## 运行与核验
 
@@ -41,11 +43,12 @@ node az/offline.js
 
 ```sh
 node az/build.js model.json 96
-node az/arena.js model.json lv3 60 96 standard 0 7145000 14 300
-node az/arena.js model.json lv3 40 96 varied 2 2740000 14 300
+node az/arena.js model.json lv3 36 96 standard 0 583048 14 300
+node az/arena.js model.json lv3 24 96 varied 2 1298007 14 300
+node az/arena.js model.json models/G13.json 32 96 duel 0 9102704 16 500
 ```
 
-评测参数依次为模型、对手、偶数局数、搜索预算、实验名、随机移动开局回合数、种子、工作线程数和回合上限。结果在 `arena/<实验名>-<对手>/`。同名结果会阻止覆盖。对照组可设 `ZERO_NO_NET_SCORE=1`，独立版对原版 LV3 可设 `ZERO_USE_PORTABLE_RULES=1`。完整命令参数见 [gpu13.json](gpu13.json)。
+评测参数依次为模型、对手、偶数局数、搜索预算、实验名、随机移动开局回合数、种子、工作线程数和回合上限。结果在 `arena/<实验名>-<对手>/`。同名结果会阻止覆盖。对照组可设 `ZERO_NO_NET_SCORE=1`，独立版对原版 LV3 可设 `ZERO_USE_PORTABLE_RULES=1`。完整命令参数见 [gpu14.json](gpu14.json)。
 
 构建原版界面需协作包内的 template.html、engine.js、example.json、lv2v3.json、lv3v3.json 和 model.json。生成的 BlockadeZero.html 保留原三档对手，默认选择第 13 代。两个页面均生成后，可用装有 Playwright 和 Edge 的 Python 环境运行 `python az/browser_test.py`。
 
@@ -70,7 +73,20 @@ python az/gpu_fit.py runs/r09 runs/r10 runs/r11 runs/r12 --out runs/g13 --resume
 
 `az/train.py` 可加 `--device cuda` 训练前 12 代，默认使用 CPU。重复运行会跳过已有检查点，新实验另指定 `--out runs-new`。训练命令使用本地数据，克隆仓库只包含推理权重。不同硬件、规则实现与浮点误差可能影响复现。新权重可以用 `node az/offline.js runs/g13/model.json` 测试。
 
-### 搜索与训练细节
+### 从第 13 代继续训练
+
+以下示例在 PowerShell 运行。自战输出目录需为新目录。后两代用搜索分数的 softmax 分布拟合策略，结合终局和后续控制范围训练价值网络。拟合使用 GPU，对战和生成样本使用 CPU。
+
+```powershell
+node az/selfplay.js models/G13.json runs/self13 96 60 120098 14 220 '{"width":12,"reply":4,"jitter":1.2}'
+python az/gpu_fit.py runs/self13 --generation 14 --out runs/g14 --resume runs/g13/train.pt --epochs 25 --lr 0.0015
+node az/configure.js runs/g14/model.json runs/g14/deep.json
+node az/selfplay.js runs/g14/deep.json runs/self14 96 60 177175 12 300 '{"width":14,"reply":4,"follow":3,"jitter":1.4}'
+python az/gpu_fit.py runs/self13 runs/self14 --generation 15 --out runs/g15 --resume runs/g14/train.pt --epochs 20 --lr 0.0006
+node az/configure.js runs/g15/model.json runs/g15/deep.json
+```
+
+### 前 13 代搜索与训练细节
 
 - 早期自战以一整个回合作为一条树边，用 PUCT 搜索、根节点 Dirichlet 噪声和访问分布监督策略。两个小型全连接网络分别接收 24 维局面特征与 53 维局面及行动特征。
 - 前 8 代使用终局结果训练价值网络。从第 9 代起检查下一回合能否被对手直接击败，并混入短期区域控制目标。自战达到 100 回合上限时终局结果项取零，共 294 局截断。历史指标见 [results.json](results.json)。
