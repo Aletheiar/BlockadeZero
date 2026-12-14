@@ -9,6 +9,8 @@ const out=path.join('arena',name+'-'+opponent);
 if(fs.existsSync(path.join(out,'games.json'))) throw Error('Choose a new evaluation name or directory');
 fs.mkdirSync(out,{recursive:true});
 const cfg={out,model,opponent,games:+games,sims:+sims,workers:+workers,limit:+limit,seed:+seed,opening:+opening};
+if(process.env.ZERO_USE_PORTABLE_RULES==='1') cfg.portable=true;
+if(process.env.ZERO_NO_NET_SCORE==='1') cfg.noNet=true;
 const file=path.join(out,'config.json');
 fs.writeFileSync(file,JSON.stringify(cfg));
 const summary=JSON.parse(execFileSync(process.execPath,[path.join(__dirname,'matches.js'),file],{encoding:'utf8'}));

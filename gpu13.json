@@ -1,0 +1,191 @@
+{
+  "generation": 13,
+  "modelHash": "08e3a85fa141fc89834a7f442222e309ae7a262da2490481e4c4a9919aff9ce9",
+  "engineHash": "6739c6828440ee4f6ae253407dab51c781922fc380c55433f4063f4020eabcf8",
+  "training": {
+    "torch": "2.9.1+cu128",
+    "device": "NVIDIA GeForce RTX 5070 Laptop GPU",
+    "train": 27793,
+    "validation": 3399,
+    "epoch": 12,
+    "before": [
+      0.18516740202903748,
+      0.03582280874252319
+    ],
+    "after": [
+      0.18023885786533356,
+      0.033870089799165726
+    ],
+    "peakMiB": 231.52880859375,
+    "seed": 14498,
+    "seconds": 25.889514207839966,
+    "folders": [
+      "runs\\r09",
+      "runs\\r10",
+      "runs\\r11",
+      "runs\\r12"
+    ]
+  },
+  "experiments": {
+    "standard": {
+      "env": {},
+      "opponent": "lv3",
+      "games": 60,
+      "sims": 96,
+      "workers": 14,
+      "limit": 300,
+      "seed": 7145000,
+      "opening": 0,
+      "results": {
+        "games": 60,
+        "win": 58,
+        "loss": 2,
+        "draw": 0,
+        "limit": 0,
+        "samples": 0,
+        "seconds": 84.999,
+        "A": {
+          "win": 30,
+          "loss": 0,
+          "draw": 0,
+          "limit": 0
+        },
+        "B": {
+          "win": 28,
+          "loss": 2,
+          "draw": 0,
+          "limit": 0
+        }
+      }
+    },
+    "varied": {
+      "env": {},
+      "opponent": "lv3",
+      "games": 40,
+      "sims": 96,
+      "workers": 14,
+      "limit": 300,
+      "seed": 2740000,
+      "opening": 2,
+      "results": {
+        "games": 40,
+        "win": 35,
+        "loss": 5,
+        "draw": 0,
+        "limit": 0,
+        "samples": 0,
+        "seconds": 60.889,
+        "A": {
+          "win": 17,
+          "loss": 3,
+          "draw": 0,
+          "limit": 0
+        },
+        "B": {
+          "win": 18,
+          "loss": 2,
+          "draw": 0,
+          "limit": 0
+        }
+      }
+    },
+    "noNet": {
+      "env": {
+        "ZERO_NO_NET_SCORE": "1"
+      },
+      "opponent": "lv3",
+      "games": 24,
+      "sims": 96,
+      "workers": 8,
+      "limit": 300,
+      "seed": 7145000,
+      "opening": 0,
+      "results": {
+        "games": 24,
+        "win": 22,
+        "loss": 2,
+        "draw": 0,
+        "limit": 0,
+        "samples": 0,
+        "seconds": 70.454,
+        "A": {
+          "win": 10,
+          "loss": 2,
+          "draw": 0,
+          "limit": 0
+        },
+        "B": {
+          "win": 12,
+          "loss": 0,
+          "draw": 0,
+          "limit": 0
+        }
+      }
+    },
+    "portable": {
+      "env": {
+        "ZERO_USE_PORTABLE_RULES": "1"
+      },
+      "opponent": "lv3",
+      "games": 20,
+      "sims": 96,
+      "workers": 10,
+      "limit": 300,
+      "seed": 301400,
+      "opening": 0,
+      "portable": true,
+      "results": {
+        "games": 20,
+        "win": 19,
+        "loss": 1,
+        "draw": 0,
+        "limit": 0,
+        "samples": 0,
+        "seconds": 38.335,
+        "A": {
+          "win": 10,
+          "loss": 0,
+          "draw": 0,
+          "limit": 0
+        },
+        "B": {
+          "win": 9,
+          "loss": 1,
+          "draw": 0,
+          "limit": 0
+        }
+      }
+    },
+    "pilot": {
+      "env": {},
+      "opponent": "lv3",
+      "games": 12,
+      "sims": 96,
+      "workers": 12,
+      "limit": 220,
+      "seed": 13404,
+      "opening": 0,
+      "results": {
+        "games": 12,
+        "win": 12,
+        "loss": 0,
+        "draw": 0,
+        "limit": 0,
+        "samples": 0,
+        "seconds": 19.346,
+        "A": {
+          "win": 6,
+          "loss": 0,
+          "draw": 0,
+          "limit": 0
+        },
+        "B": {
+          "win": 6,
+          "loss": 0,
+          "draw": 0,
+          "limit": 0
+        }
+      }
+    }
+  }
+}

@@ -1,70 +1,80 @@
 # BlockadeZero
 
-为 [15×15 封锁游戏](https://blockade-grid15.zhangshunhan2536.chatgpt.site/) 制作的实验性离线对手。用 Node.js 并行自我对弈，用 PyTorch 训练策略和价值网络，再用 JavaScript 在浏览器里执行蒙特卡洛树搜索。第 12 代累计自战 **1,600 局**，能赢下部分原版电脑对局，目前没有证据表明它稳定强于无网络的搜索基线。
+[下载离线对战与 100 局回放](https://github.com/Aletheiar/BlockadeZero/releases/latest/download/PlayZero.html) · [评测棋谱](evaluation.json) · [训练记录](gpu13.json)
+
+为 [15×15 封锁游戏](https://blockade-grid15.zhangshunhan2536.chatgpt.site/) 制作的离线对手。第 13 代采用 AlphaZero 式自战数据、GPU 训练的策略与价值网络，以及允许移动和筑墙交替进行的束搜索。针对本地协作包的原版 LV3，独立评测 **100 局，93 胜 7 负**。
 
 ## 立即对战
 
-从 [Releases](https://github.com/Aletheiar/BlockadeZero/releases) 下载 **PlayZero.html**，用 Edge 或 Chrome 打开。也可从源码运行 `node az/offline.js` 生成同一文件。对战无需账号、服务器、Python 或网络。
+用 Edge 或 Chrome 打开 PlayZero.html，无需账号、服务器或 GPU。默认执 A 先手。切换执子后点击「重新开始」。点击圆点移动，点击金色虚线筑墙。每回合最多 5 步，可以提前结束。双方一旦被墙隔开，可达面积更大的一方获胜，无人区不计分。
 
-- 默认执 A 先手。切换执子后点击「重新开始」。
-- 点击圆点移动，点击金色虚线筑墙。每回合最多 5 步，可以提前结束。
-- 双方被墙隔开后立即结算，能到达的格子更多的一方胜。无人区不计分。
+点击「查看 LV3 对战回放」可选择任一测试对局，包含全部败局。默认展示终局，点击播放会从头回放。拖动进度条可以逐回合查看，返回练习会保留当前对局。
 
-## 第 12 代评测
+## 第 13 代实测
 
-每回合最多 96 次模拟，从标准角落开局，成对交换先后手。表中胜负从模型视角统计。随机对手均匀抽取单步合法动作，无网络基线保留同样的候选生成、搜索和战术检查。LV1–3 使用本地协作包引擎。各组样本较小，且共用固定开局。
+| 开局 | 执 A 胜 / 负 | 执 B 胜 / 负 | 合计 | 胜率 |
+| --- | ---: | ---: | ---: | ---: |
+| 标准角落 | 30 / 0 | 28 / 2 | 58 / 60 | 96.7% |
+| 双方各随机移动一回合 | 17 / 3 | 18 / 2 | 35 / 40 | 87.5% |
+| 总计 | 47 / 3 | 46 / 4 | 93 / 100 | 93.0% |
 
-| 对手 | 胜 | 负 | 平 | 达上限 | 回合上限 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 随机 | 20 | 0 | 0 | 0 | 120 |
-| 无网络基线 | 4 | 5 | 18 | 21 | 300 |
-| LV1 | 5 | 11 | 4 | 0 | 300 |
-| LV2 | 3 | 9 | 4 | 0 | 300 |
-| LV3 | 0 | 8 | 4 | 0 | 300 |
+- 训练和最初 12 局试跑完成后，固定模型与搜索参数，换用两组新种子。每个种子交换先后手。变式开局的两方各连续随机移动 5 步，不筑墙，同一对测试复用开局。所有对局从标准角落状态出发，300 回合上限内全部隔离，无和局或截断，100 份棋谱互不重复。
+- 对手是协作包 engine.js 的原始 `playLevel` 第三档。评测只在本机进行，无线上账号或计分。Agent 只使用规则与战术接口，不调用 LV3 的选招函数。结果限于这个对手和这些开局。
+- 对照测试使用标准开局前 24 局相同的种子。完整模型 23 胜 1 负，保留搜索并把策略和价值网络的评分权重置零后为 22 胜 2 负。这个样本不足以证明神经网络带来显著优势。搜索改进是重要因素。
+- 使用独立版的战术求解器对原版 LV3 另测 20 局，19 胜 1 负。它和原版的战术枚举顺序可能不同。该组及对照组均未并入主评测。
 
-最初的 120 回合测试有大量未完成对局，因此另外换种子跑了 300 回合测试。相同长局设置下第 8 代对 LV1 为 1 胜 10 负 9 平。两次实验的逐代训练指标、分先后手统计和截断数见 [results.json](results.json)。独立版战术求解器与协作包的枚举顺序可能不同，表中数字对应协作包版本。
+## 运行与核验
 
-## 从源码运行
-
-已在 Windows、Node.js 22、NumPy 2.0 与 PyTorch 2.9 CPU 上测试。不需要安装 npm 依赖。以下命令从仓库根目录运行。
+使用 Node.js 22，不需要 npm 依赖。以下命令从仓库根目录运行。
 
 ```sh
 node az/test.js
+node az/evidence.js
 node az/offline.js
-node az/arena.js model.json random 20 96 check
-node az/arena.js model.json prior 48 96 check 0 970000 12 300
 ```
 
-评测参数依次为模型、对手、偶数局数、模拟数、实验名、随机移动开局回合数、种子、工作线程数和回合上限。输出在 `arena/<实验名>-<对手>/`，包括逐步棋谱。重复实验需使用新名字。
+`az/evidence.js` 使用独立规则逐步验证所有棋谱的合法性、面积、先后手配对和胜负，并核对模型摘要。若拥有相同版本的原协作包，可以加 `--verify-bots` 逐回合重新计算双方决策，耗时较长。`az/offline.js` 生成 PlayZero.html。
 
-### 训练与续训
+### 原版界面与 LV3 复测
+
+可将环境变量 `BLOCKADE_DIR` 指向含 engine.js 的协作包目录，默认路径为 `封锁游戏-协作版/封锁游戏-协作版/`。训练和评测优先使用该引擎，设 `BLOCKADE_STANDALONE=1` 可切换到独立规则。原版 LV1–3 评测需要协作包。
 
 ```sh
-python -m pip install numpy torch
+node az/build.js model.json 96
+node az/arena.js model.json lv3 60 96 standard 0 7145000 14 300
+node az/arena.js model.json lv3 40 96 varied 2 2740000 14 300
+```
+
+评测参数依次为模型、对手、偶数局数、搜索预算、实验名、随机移动开局回合数、种子、工作线程数和回合上限。结果在 `arena/<实验名>-<对手>/`。同名结果会阻止覆盖。对照组可设 `ZERO_NO_NET_SCORE=1`，独立版对原版 LV3 可设 `ZERO_USE_PORTABLE_RULES=1`。完整命令参数见 [gpu13.json](gpu13.json)。
+
+构建原版界面需协作包内的 template.html、engine.js、example.json、lv2v3.json、lv3v3.json 和 model.json。生成的 BlockadeZero.html 保留原三档对手，默认选择第 13 代。两个页面均生成后，可用装有 Playwright 和 Edge 的 Python 环境运行 `python az/browser_test.py`。
+
+## 训练
+
+第 1–12 代在 CPU 上自战 1,600 局，产生 62,703 个搜索样本。第 13 代用 RTX 5070 Laptop GPU 在第 12 代检查点上继续拟合，使用第 9–12 代已有的 384 局自战数据，按整局划分 27,793 个训练样本与 3,399 个验证样本。未把 LV3 测试棋谱用于训练。实际环境为 Windows、Python 3.12、PyTorch 2.9.1+cu128。GPU 负责拟合，Node.js 工作线程负责游戏模拟。
+
+```sh
+uv venv --python 3.12 .venv
+uv pip install numpy
+uv pip install "torch==2.9.1+cu128" --index https://download.pytorch.org/whl/cu128 --default-index https://pypi.org/simple
+```
+
+使用该虚拟环境的 Python。已有本地 r12 训练状态和 r09–r12 样本时，可以直接运行最后一条。
+
+```sh
 python az/train.py --rounds 1 --games 96 --sims 24
 python az/train.py --rounds 8 --games 160 --sims 32
 python az/train.py --rounds 12 --games 96 --sims 40 --epochs 4
-node az/offline.js runs/r12/model.json
+python az/gpu_fit.py runs/r09 runs/r10 runs/r11 runs/r12 --out runs/g13 --resume runs/r12/train.pt
 ```
 
-三条训练命令依次执行，复现本次训练的参数安排。默认 12 个工作线程，可用 `--workers` 下调。每代目录包含模型、优化器、棋谱、样本与指标。训练命令跳过已完成的检查点，增加 `--rounds` 即可续训。新实验请另指定 `--out runs-new`。仓库内的 model.json 用于推理，完整训练状态保留在本地 runs 中。不同规则实现、运行环境和数值误差可能导致结果不同。
+`az/train.py` 可加 `--device cuda` 训练前 12 代，默认使用 CPU。重复运行会跳过已有检查点，新实验另指定 `--out runs-new`。训练命令使用本地数据，克隆仓库只包含推理权重。不同硬件、规则实现与浮点误差可能影响复现。新权重可以用 `node az/offline.js runs/g13/model.json` 测试。
 
-### 可选的原版接入
+### 搜索与训练细节
 
-仓库自带独立规则实现。若有本地协作包，可将环境变量 `BLOCKADE_DIR` 指向包含 engine.js 的目录，默认在 `封锁游戏-协作版/封锁游戏-协作版/` 下查找。训练与评测将优先使用该引擎。设 `BLOCKADE_STANDALONE=1` 可强制使用独立规则。
+- 早期自战以一整个回合作为一条树边，用 PUCT 搜索、根节点 Dirichlet 噪声和访问分布监督策略。两个小型全连接网络分别接收 24 维局面特征与 53 维局面及行动特征。
+- 前 8 代使用终局结果训练价值网络。从第 9 代起检查下一回合能否被对手直接击败，并混入短期区域控制目标。自战达到 100 回合上限时终局结果项取零，共 294 局截断。历史指标见 [results.json](results.json)。
+- 第 13 代策略沿用访问分布目标，价值目标在有后续样本时采用 65% 原目标和 35% 后续区域控制均值。运行 12 个训练轮次，按验证集策略 KL 散度与价值均方误差之和选择检查点。
+- 第 13 代对战采用束搜索。每步保留最多 22 个局面，允许先筑墙后移动。用可达面积、通道、局部机动性和神经网络重新排序，并检查隔离杀招。在预算 96 下深入比较至多 8 个候选回合，使用宽度 5 预判对方应手。剪枝可能漏掉最优着法。
 
-```sh
-node az/test.js
-node az/build.js model.json 96
-node az/arena.js model.json lv1 20 96 check 0 970000 10 300
-```
-
-构建需要协作包内的 template.html、engine.js、example.json、lv2v3.json、lv3v3.json 和 model.json，输出 BlockadeZero.html。该页面保留原有三档对手，默认选择 BlockadeZero。两种页面均生成后，可用安装了 Playwright 和 Edge 的 Python 环境运行 `python az/browser_test.py`。
-
-## 算法与局限
-
-- 每条树边代表一整个回合。策略从最短移动路径、局部筑墙组合和提前结束中选招。每步通过规则引擎检查，候选剪枝会漏掉一些走法，尤其是筑墙后继续移动的组合。
-- 两个小型全连接网络分别根据 24 维局面特征估值、根据 53 维局面与候选特征打分。输入包含双方可达范围、出口、距离和区域控制。策略分数叠加在固定启发式分数上。PUCT 逐层翻转价值，自战根节点加入 Dirichlet 噪声，用访问次数分布监督策略。
-- 前 8 代用终局结果训练价值网络。第 9 代起自战额外检查对方能否下一回合获胜。有两回合后样本时，价值目标混合 60% 终局结果和 40% 短期区域评估。此阶段叶节点评分也保留部分静态评估。两个阶段的价值误差不可直接比较。
-- 总计产生 62,703 个搜索样本。每代按整局留出约 10% 验证，在同阶段最近三代上训练。自战 100 回合截断的 294 局中，终局结果项按零计。对战页面没有回合数上限，训练不模拟超时和认输。
-- MIT 许可覆盖本仓库的代码与模型。原协作包、站点素材及账号服务代码未随仓库发布。
+MIT 许可覆盖本仓库的代码与模型。原协作包、站点素材及账号服务代码未随仓库发布。

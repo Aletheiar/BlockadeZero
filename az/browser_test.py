@@ -42,6 +42,21 @@ with sync_playwright() as pw:
         page.select_option('#side',value='1')
         page.click('#restart')
         page.wait_for_function('() => mine() && history.length===2',timeout=15000)
+        if page.is_visible('#watch'):
+            current=page.evaluate('JSON.stringify(s)')
+            page.click('#watch')
+            assert page.locator('#games option').count()==100
+            assert page.evaluate('preview.end.join()===matches[0].area.join()')
+            page.select_option('#games',index=99)
+            assert page.evaluate('preview.end.join()===matches[99].area.join()')
+            page.click('#prev')
+            assert page.evaluate('!preview.end')
+            page.click('#next')
+            page.click('#play')
+            page.wait_for_function('() => +slider.value>0 && !preview.end')
+            page.click('#back')
+            assert page.evaluate('JSON.stringify(s)')==current
+            assert page.evaluate('!reviewing && mine() && !timer')
         assert not errors,errors
         print('Standalone',width,page.inner_text('#title'))
         page.close()

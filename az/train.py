@@ -19,11 +19,11 @@ class Model(nn.Module):
                                  nn.ReLU(), nn.Linear(16, 1))
         self.policy, self.value = head(53), head(24)
 
-    def export(self, file, generation, guard):
+    def export(self, file, generation, guard, **meta):
         def layers(head):
             return [dict(w=m.weight.detach().flatten().tolist(), b=m.bias.detach().tolist())
                     for m in head if isinstance(m, nn.Linear)]
-        dump(file, dict(generation=generation, valueHint=0.55 if guard else 0,
+        dump(file, dict(generation=generation, valueHint=0.55 if guard else 0, **meta,
                         policy=layers(self.policy), value=layers(self.value)))
 
 def dump(path, obj):
@@ -68,6 +68,7 @@ def main():
                               seed=712000, epochs=5, buffer=3, batch=192).items():
         p.add_argument('--'+name, type=int, default=default)
     p.add_argument('--out', type=Path, default=Path('runs'))
+    p.add_argument('--device', choices=('cpu','cuda'), default='cpu')
     p.add_argument('--guard-from', type=int, default=9,
                    help='First generation to train with tactical defense and blended value targets')
     args = p.parse_args()
@@ -76,7 +77,7 @@ def main():
         p.error('positive parameters and at least 2 games required')
     torch.set_num_threads(4)
     torch.manual_seed(args.seed)
-    model = Model()
+    model = Model().to(args.device)
     opt = torch.optim.AdamW(model.parameters(), lr=0.003, weight_decay=0.001)
     def folder(r):
         return args.out / f'r{r:02d}'
@@ -106,12 +107,13 @@ def main():
             print('selfplay', r, result.strip(),flush=True)
         first = max(args.guard_from if guard else 1, r-args.buffer+1)
         (x,z),(xv,zv) = read_samples([folder(i) for i in range(first, r+1)])
+        x,z,xv,zv = (tensor.to(args.device) for tensor in (x,z,xv,zv))
         def validate():
             with torch.no_grad():
                 return [round(v.item(), 5) for v in losses(model,xv,zv)]
         before = validate()
         for _ in range(args.epochs):
-            for idx in torch.randperm(len(x)).split(args.batch):
+            for idx in torch.randperm(len(x)).to(args.device).split(args.batch):
                 kl, mse = losses(model, x[idx], z[idx])
                 opt.zero_grad()
                 (kl+mse).backward()
@@ -122,7 +124,7 @@ def main():
         model.export(d/'model.json', r, guard)
         metrics = dict(round=r,train=len(x),validation=len(xv),before_kl_mse=before,
                        after_kl_mse=after,seconds=round(time.time()-start,2),
-                       epochs=args.epochs,batch=args.batch,buffer=args.buffer)
+                       epochs=args.epochs,batch=args.batch,buffer=args.buffer,device=str(x.device))
         dump(d/'metrics.json', metrics)
         torch.save(dict(model=model.state_dict(), opt=opt.state_dict(), rng=torch.get_rng_state()),d/'tmp.pt')
         (d/'tmp.pt').replace(ckpt)

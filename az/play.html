@@ -28,6 +28,10 @@ button:disabled{opacity:.45;cursor:default}
 hr{margin:24px 0;border:0;border-bottom:1px solid #c7cbbb}
 details{margin-top:24px;font-size:14px}
 summary{cursor:pointer;font-weight:600}
+[hidden]{display:none!important}
+#watch,#games,#slider,#back{width:100%;margin-top:12px}
+#slider{accent-color:#007a6f;margin-bottom:16px}
+#result{font-size:14px}
 .legend{font-size:13px;color:#53686b;display:flex;gap:18px;justify-content:center;margin-top:16px}
 @media(max-width:800px){
 main{flex-direction:column;margin:16px auto}section,aside{width:min(92vw,65vh)}
@@ -42,6 +46,7 @@ hr{margin:14px 0}#message{min-height:0}
 <div class="legend"><span>● 圆点可移动</span><span>┄ 虚线可筑墙</span><span>━ 实线为永久墙</span></div>
 </section>
 <aside>
+<div id="practice">
 <small id="turn"></small>
 <h1 id="title"></h1>
 <div id="energy"></div>
@@ -49,20 +54,34 @@ hr{margin:14px 0}#message{min-height:0}
 <p id="message" aria-live="polite"></p>
 <hr>
 <div class="row"><select id="side" aria-label="执子"><option value="0">我执 A 先手</option><option value="1">我执 B 后手</option></select><button id="restart">重新开始</button></div>
+<button id="watch" hidden>查看 LV3 对战回放</button>
 <details open><summary>如何获胜</summary>
 <p>每回合最多 5 步，移动或筑一面墙各用 1 步。可以提前结束。你能在自己和无墙相邻格的周围筑墙。</p>
 <p>当双方被墙隔开，能到达的格子更多的一方获胜。无人区不计分。离线练习不限时。</p>
 </details>
+</div>
+<div id="review" hidden>
+<small>实战回放　/　BLOCKADEZERO × LV3</small>
+<h1 id="score"></h1>
+<select id="games" aria-label="选择测试棋局"></select>
+<p id="result"></p>
+<small id="progress"></small>
+<input id="slider" type="range" min="0" aria-label="回合进度">
+<div class="row"><button id="prev">上回合</button><button id="play">播放</button><button id="next">下回合</button></div>
+<button id="back">返回练习</button>
+</div>
 </aside>
 </main>
 <script>
 'use strict';
 /*RULES*/
 const source=/*WORKER*/;
+const matches=/*MATCHES*/;
 const $=id=>document.getElementById(id), board=$('board'), ctx=board.getContext('2d');
 const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
 const colors=['#72e2c8','#ffb169'];
 let s,t,human,stack,history,worker,hover=-1;
+let reviewing=false,preview,timer,frames;
 const point=i=>[50+(i%15)*100,50+Math.floor(i/15)*100];
 function dot(i,r,color) {
   ctx.fillStyle=color; ctx.beginPath(); ctx.arc(...point(i),r,0,Math.PI*2); ctx.fill();
@@ -76,23 +95,31 @@ function wall(id,solid) {
   else{ctx.moveTo(x-42,y+50);ctx.lineTo(x+42,y+50);}
   ctx.stroke();ctx.setLineDash([]);
 }
-function mine(){return !s.end&&human===t;}
+function mine(){return !reviewing&&!s.end&&human===t;}
 function draw() {
   ctx.clearRect(0,0,1500,1500);
+  const state=reviewing?preview:s;
+  const owners=new Int16Array(225);
+  if(state.end) {
+    mark(state.w,owners,state.p[0],1);
+    mark(state.w,owners,state.p[1],2);
+  }
   for(let i=0;i<225;i++) {
     const [x,y]=point(i);
-    ctx.fillStyle=(i%2?'#274852':'#25444d');
+    ctx.fillStyle=owners[i]===1?'#1b6967':owners[i]===2?'#885033':(i%2?'#274852':'#25444d');
     ctx.fillRect(x-47,y-47,94,94);
   }
-  for(let i=225;i<s.w.length;i++) if(s.w[i]) wall(i,true);
+  for(let i=225;i<state.w.length;i++) if(state.w[i]) wall(i,true);
   if(mine()&&stack.length<5) for(const m of legal(s,t)) {
     if(m>=225) wall(m,false); else dot(m,hover===m?22:13,colors[t]);
   }
   for(let i=0;i<2;i++) {
-    dot(s.p[i],36,colors[i]);
+    dot(state.p[i],36,colors[i]);
     ctx.font='bold 44px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#19353e';
-    ctx.fillText('AB'[i],...point(s.p[i]));
+    ctx.fillText('AB'[i],...point(state.p[i]));
   }
+  if(reviewing) return;
+  $('watch').disabled=!mine()&&!s.end;
   $('turn').textContent='回合 '+history.length+'　/　你执 '+'AB'[human];
   $('title').textContent=s.end?(s.end[0]===s.end[1]?'平局':s.end[human]>s.end[1-human]?'你赢了':'电脑获胜'):
     mine()?'你的回合':'电脑行动中…';
@@ -140,5 +167,52 @@ board.onclick=ev=>{const m=hit(ev);if(m>=0)apply(m);};
 $('finish').onclick=next;
 $('undo').onclick=()=>{s=stack.pop();draw();};
 $('restart').onclick=reset;
+function pause() {
+  clearInterval(timer);timer=null;$('play').textContent='播放';
+}
+function seek(k) {
+  k=Math.max(0,Math.min(k,frames.length-1));
+  preview=frames[k];$('slider').value=k;
+  $('prev').disabled=k===0;$('next').disabled=k===frames.length-1;
+  $('progress').textContent='回合 '+k+' / '+(frames.length-1);
+  if(k===frames.length-1) pause();
+  draw();
+}
+function loadMatch() {
+  pause();
+  const g=matches[$('games').selectedIndex];
+  frames=[init()];
+  for(const [k,moves] of g.actions.entries()) {
+    let position=frames[k];
+    for(const m of moves) position=step(position,k%2,m);
+    frames.push(position);
+  }
+  $('score').textContent=g.area?'A '+g.area[0]+'　·　B '+g.area[1]:'未分胜负';
+  $('result').textContent='Zero 执 '+'AB'[g.side]+'，LV3 执 '+'BA'[g.side]+'。'+
+    (g.opening?'双方第一回合随机移动。':'标准开局。')+'终局色块表示双方可达区域。';
+  $('slider').max=g.turns;seek(g.turns);
+}
+if(matches.length) {
+  $('watch').hidden=false;
+  for(const [i,g] of matches.entries()) {
+    const label=!g.area?'截断':g.result===1?'胜':g.result===-1?'负':'和';
+    $('games').add(new Option('#'+(i+1)+'　'+(g.opening?'变式':'标准')+' · Zero 执 '+'AB'[g.side]+' · '+label+' · '+g.turns+' 回合'));
+  }
+}
+$('watch').onclick=()=>{
+  reviewing=true;$('practice').hidden=true;$('review').hidden=false;loadMatch();
+};
+$('games').onchange=loadMatch;
+$('prev').onclick=()=>{pause();seek(+$('slider').value-1);};
+$('next').onclick=()=>{pause();seek(+$('slider').value+1);};
+$('slider').oninput=()=>{pause();seek(+$('slider').value);};
+$('play').onclick=()=>{
+  if(timer) return pause();
+  if(+$('slider').value===frames.length-1) seek(0);
+  $('play').textContent='暂停';timer=setInterval(()=>seek(+$('slider').value+1),420);
+};
+$('back').onclick=()=>{
+  pause();reviewing=false;$('review').hidden=true;$('practice').hidden=false;draw();
+};
 reset();
 </script></html>

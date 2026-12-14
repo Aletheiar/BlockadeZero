@@ -17,7 +17,11 @@ function rng(seed) {
 function play(cfg,index,weights) {
   const training=cfg.opponent==='self', side=index%2;
   const seed=cfg.seed+(training?index:Math.floor(index/2));
-  const random=rng(seed), bot=create(e,weights,random), baseline=create(e,null,rng(seed+12345));
+  if(cfg.noNet) {
+    assert.equal(weights.planner,'beam');
+    weights={...weights,config:{...weights.config,pScale:0,vScale:0}};
+  }
+  const random=rng(seed), bot=create(cfg.portable?require('./rules'):e,weights,random), baseline=create(e,null,rng(seed+12345));
   const open=rng(seed+991), opponent=rng(seed+1234);
   let s=e.init(), result=0, k=0;
   const history=[],turns=[],samples=[];

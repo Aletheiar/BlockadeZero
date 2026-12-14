@@ -247,6 +247,12 @@ function createAgent(game, weights, random = Math.random) {
     return {path:choice.pathIn,base:root.base,value:root.value,
       rows:options.map(z=>[z.input,z.prior,z.n/sims])};
   }
-  return {search,features,network,propose,score};
+  const result={search,features,network,propose,score};
+  if(weights?.planner==='beam') {
+    const build=typeof makePlanner==='function'?makePlanner:require('./beam');
+    result.planner=build(game,weights,random,{features,network,adj,degree,distances,joint,center});
+    result.search=result.planner.plan;
+  }
+  return result;
 }
 if(typeof module!=='undefined') module.exports=createAgent;
