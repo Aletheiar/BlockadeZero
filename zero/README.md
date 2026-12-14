@@ -1,0 +1,19 @@
+# BlockadeZero 的 AlphaZero 训练
+
+从仓库根目录运行，使用 Python 3.12、NumPy、PyTorch 2.9.1+cu128、Node 22 和支持 C++17 的 g++。首次导入会编译本地规则和搜索库。训练需要支持 BF16 的 NVIDIA GPU。安装方法见[主文档](../README.md)。测试使用独立规则，有本地协作包时自动与原版引擎交叉核验。
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+python zero/test.py
+python zero/run.py runs-zero/az01 --parent runs-zero/warm.pt
+```
+
+[首轮下载](https://github.com/Aletheiar/BlockadeZero/releases/tag/train-az01)中的 warm.pt 放到 runs-zero 下即可使用该起点。也可以省略 --parent 从随机权重开始，使用独立的输出目录。已有旧版自战 runs/self13 和 runs/self14 时，运行 `python zero/fit.py --epochs 12` 可重新生成起点。预训练仅模仿完整对局的动作，价值头末层置零。训练阶段从双方自战获得新样本，不读测评集。
+
+## 搜索与学习
+
+- 以行棋方为视角，15×15×16 输入包括双方位置、四向墙、距离、控制区、行程范围与剩余行动点。五个 48 通道残差块共享表示。策略头读取棋子处和全局特征，价值头预测当前方终局胜负。
+- 21 个策略槽对应四向移动、四向贴身筑墙、相邻格外侧 12 条边和提前换手。棋谱中的 675 代表提前换手。合法动作先掩码再归一化。每个节点用 PUCT 选择，每次模拟每盘扩展一个叶子。根节点自战加入 25% Dirichlet 噪声，α 为 0.3。终局直接按实际可达面积结算，回传按各边行棋方变号。
+- 通过 FP16、卷积与归一化层融合、CUDA Graphs 在多盘间合并推理。PyTorch 使用 BF16 混合精度、AdamW、随机八种旋转镜像增强和整局切分。目标为根访问分布交叉熵加胜负均方误差。触及上限的局不用于拟合。验证指标依次为策略交叉熵和价值均方误差。旧数据参与回放时，验证集仅衡量当前轮，跨轮比较请看对弈。
+- 每轮保存独立权重、优化器、经验和棋谱。通过 --parent、--optimizer 和 --replay 指定上轮权重、优化器和一个或多个 samples.npz。固定 G14 使用原有束搜索与预算 96。新模型评测关闭噪声，取访问次数最多的行动。第一对标准开局，后续各对共用随机移动开局，交换先后手。偶数索引由新模型先手。未决局面积记为 [0,0]，单独统计。小样本对局仅作筛查。
+- `python zero/publish.py runs-zero/az01` 会在 main 提交该轮摘要、推送 GitHub、发布预发行附件并核对 SHA-256。需要 git 和 gh 登录，先单独提交代码更改。训练发布不更换浏览器正式版本。

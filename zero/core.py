@@ -1,0 +1,104 @@
+"""Native board interface and spatial two-head network."""
+import ctypes as ct
+import hashlib
+from pathlib import Path
+import subprocess
+import sys
+
+import numpy as np
+import torch
+from torch import nn
+
+ROOT = Path(__file__).resolve().parents[1]
+CACHE = ROOT / 'runs-zero'
+CACHE.mkdir(exist_ok=True)
+src = Path(__file__).with_name('board.cpp')
+digest = hashlib.sha256(src.read_bytes()).hexdigest()[:12]
+lib = CACHE / (digest + ('.dll' if sys.platform == 'win32' else '.so'))
+if not lib.exists():
+    subprocess.run(['g++', '-std=c++17', '-O3', '-shared', str(src), '-o', str(lib)] +
+                   (['-static'] if sys.platform == 'win32' else ['-fPIC']), check=True)
+native = ct.CDLL(str(lib))
+
+
+def ptr(array):
+    assert array.flags.c_contiguous
+    return ct.c_void_p(array.ctypes.data)
+
+
+def start(n):
+    b = np.zeros((n, 231), np.uint8)
+    w = b[:, :225].reshape(n, 15, 15)
+    w[:, 0] |= 1
+    w[:, :, -1] |= 2
+    w[:, -1] |= 4
+    w[:, :, 0] |= 8
+    b[:, 226] = 224
+    b[:, 228] = 5
+    return b
+
+
+def encode(b):
+    assert b.dtype == np.uint8 and b.shape == (len(b), 231)
+    x = np.empty((len(b), 15, 15, 16), np.uint8)
+    ids = np.empty((len(b), 21), np.int32)
+    native.encode(len(b), ptr(b), ptr(x), ptr(ids))
+    return x, ids
+
+
+def advance(b, moves):
+    moves = np.ascontiguousarray(moves, np.int32)
+    assert b.dtype == np.uint8 and b.shape == (len(b), 231) and moves.shape == (len(b),)
+    indices = np.empty_like(moves)
+    bad = native.advance(len(b), ptr(b), ptr(moves), ptr(indices))
+    if bad != -1:
+        raise ValueError(f'illegal action {moves[bad]} at {bad}')
+    return indices
+
+
+class Residual(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.block = nn.Sequential(nn.Conv2d(width, width, 3, padding=1, bias=False),
+                                   nn.BatchNorm2d(width), nn.ReLU(),
+                                   nn.Conv2d(width, width, 3, padding=1, bias=False),
+                                   nn.BatchNorm2d(width))
+
+    def forward(self, x):
+        return torch.relu(x + self.block(x))
+
+
+class Network(nn.Module):
+    def __init__(self, width=48, depth=5):
+        super().__init__()
+        self.body = nn.Sequential(nn.Conv2d(16, width, 3, padding=1, bias=False),
+                                  nn.BatchNorm2d(width), nn.ReLU(),
+                                  *(Residual(width) for _ in range(depth)))
+        self.policy = nn.Sequential(nn.Linear(width * 2, 96), nn.ReLU(), nn.Linear(96, 21))
+        self.value = nn.Sequential(nn.Conv2d(width, 8, 1, bias=False), nn.BatchNorm2d(8),
+                                   nn.ReLU(), nn.AvgPool2d(5), nn.Flatten(), nn.Linear(72, 64), nn.SiLU(),
+                                   nn.Linear(64, 1), nn.Tanh())
+
+    def forward(self, x):
+        x = x.permute(0, 3, 1, 2).to(self.body[0].weight.dtype) / 255.
+        h = self.body(x)
+        local = (h * x[:, :1]).sum((2, 3))
+        return self.policy(torch.cat((local, h.mean((2, 3))), 1)), self.value(h).flatten()
+
+
+def network(device):
+    return Network().to(device=device, memory_format=torch.channels_last)
+
+
+def transform(x, pi, mask, symmetry):
+    # Rotate clockwise, then reflect horizontally. Map output slots to input.
+    k, mirror = symmetry % 4, symmetry >= 4
+    if k:
+        x = x.rot90(-k, (1, 2))
+    if mirror:
+        x = x.flip(2)
+    dirs = [((-d if mirror else d) - k) % 4 for d in range(4)]
+    planes = [0, 1] + [2+d for d in dirs] + list(range(6, 16))
+    actions = dirs + [4+d for d in dirs] + [
+        8 + 3*d + (2-r if mirror else r) for d in dirs for r in range(3)] + [20]
+    return x[..., planes], pi[:, actions], mask[:, actions]

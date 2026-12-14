@@ -4,6 +4,12 @@
 
 为 [15×15 封锁游戏](https://blockade-grid15.zhangshunhan2536.chatgpt.site/) 制作的离线对手。默认使用第 14 代。独立评测中对本地原版 LV3 为 **54 胜 6 负**，对第 13 代为 **22 胜 2 负，8 局到达上限**。
 
+## AlphaZero 实验分支
+
+[训练和复现说明](zero/README.md) · [各轮指标](zero/results) · [训练检查点](https://github.com/Aletheiar/BlockadeZero/releases) · [固定的 G14](models/G14.json)
+
+新版逐步搜索移动、筑墙与提前结束回合。自战和训练均使用 GPU，训练版本单独发布。浏览器默认对手和油猴脚本仍为第 14 代。
+
 ## 在原站看推荐点位或自动下棋
 
 1. 在装有 Tampermonkey 的浏览器中点击 [安装 BlockadeZero 用户脚本](https://raw.githubusercontent.com/Aletheiar/BlockadeZero/main/BlockadeZero.user.js)，确认安装，刷新 [封锁游戏](https://blockade-grid15.zhangshunhan2536.chatgpt.site/)。

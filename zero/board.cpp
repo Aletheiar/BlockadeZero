@@ -1,0 +1,203 @@
+// Board packets passed to numpy. The four wall bits point N, E, S, W.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <vector>
+#ifdef _WIN32
+#define API extern "C" __declspec(dllexport)
+#else
+#define API extern "C"
+#endif
+using U = uint8_t;
+constexpr int D[] = {-15, 1, 15, -1};
+constexpr int A = 21, F = 225 * 16;
+struct Board {
+    U w[225], p[2], t, ap, area[2];
+
+    int flood(int start, U *dist) const {
+        memset(dist, 255, 225);
+        dist[start] = 0;
+        int queue[225] = {start}, n = 1;
+        for (int i = 0; i < n; ++i) {
+            int s = queue[i];
+            for (int d = 0; d < 4; ++d) {
+                int j = s + D[d];
+                if (!(w[s] & (1 << d)) && dist[j] == 255) {
+                    dist[j] = dist[s] + 1;
+                    queue[n++] = j;
+                }
+            }
+        }
+        return n;
+    }
+    // 0..3 move, 4..7 wall, 8..19 wall beyond an open adjacent edge,
+    // 20 ends the turn. Return the numeric UI action, -1 for illegal.
+    int action(int a) const {
+        if (a == 20) return 675;
+        int d = a < 8 ? a % 4 : (a - 8) / 3, s = p[t];
+        if (w[s] & (1 << d)) return -1;
+        if (a < 4) return s + D[d] == p[1-t] ? -1 : s + D[d];
+        if (a >= 8) {
+            s += D[d];
+            d = (d + (a - 8) % 3 + 3) % 4;
+            if (w[s] & (1 << d)) return -1;
+        }
+        return 225 + 2 * std::min(s, s + D[d]) + (d % 2 == 0);
+    }
+    void step(int m) {
+        if (m < 225) p[t] = m;
+        else if (m < 675) {
+            int s = (m - 225) / 2, d = 1 + (m - 225) % 2;
+            w[s] |= 1 << d;
+            w[s + D[d]] |= 1 << (d ^ 2);
+            U dist[225];
+            int n = flood(p[0], dist);
+            if (dist[p[1]] == 255) {
+                area[0] = n;
+                area[1] = flood(p[1], dist);
+            }
+        }
+        if (--ap == 0 || m == 675) { ap = 5; t ^= 1; }
+    }
+    void encode(U *x) const {
+        U a[225], b[225];
+        flood(p[t], a);
+        flood(p[1-t], b);
+        for (int i = 0; i < 225; ++i, x += 16) {
+            x[0] = 255 * (a[i] == 0);
+            x[1] = 255 * (b[i] == 0);
+            for (int j = 0; j < 4; ++j) x[2+j] = 255 * ((w[i] >> j) & 1);
+            x[6] = 255 - std::min(255, 8 * a[i]);
+            x[7] = 255 - std::min(255, 8 * b[i]);
+            x[8] = a[i] < b[i] ? 255 : a[i] == b[i] ? 128 : 0;
+            x[9] = 255 * (a[i] <= ap);
+            x[10] = 255 * (b[i] <= 5);
+            for (int j = 1; j <= 5; ++j) x[10+j] = 255 * (j == ap);
+        }
+    }
+};
+static_assert(sizeof(Board) == 231);
+API void encode(int n, const Board *b, U *x, int *ids) {
+    for (int i = 0; i < n; ++i) {
+        b[i].encode(x + F*i);
+        for (int a = 0; a < A; ++a) ids[A*i+a] = b[i].action(a);
+    }
+}
+API int advance(int n, Board *boards, const int *moves, int *indices) {
+    for (int i = 0; i < n; ++i) {
+        auto &b = boards[i];
+        int a = 0;
+        while (a < A && b.action(a) != moves[i]) ++a;
+        if (a == A || moves[i] < 0 || b.area[0]) return i;
+        indices[i] = a;
+        b.step(moves[i]);
+    }
+    return -1;
+}
+
+struct Edge {
+    int move, child = -1, visits = 0;
+    float prior, sum = 0;
+};
+struct Node {
+    Edge edges[A];
+    int visits = 0;
+    float value;
+
+    void expand(const Board &b, const float *logits, const float *noise) {
+        float peak = -1e30f, total = 0, mass = 0;
+        value = logits[A];
+        for (int i = 0; i < A; ++i) {
+            edges[i].move = b.action(i);
+            if (edges[i].move >= 0) peak = std::max(peak, logits[i]);
+        }
+        for (int i = 0; i < A; ++i) if (edges[i].move >= 0) {
+            total += edges[i].prior = std::exp(logits[i] - peak);
+            if (noise) mass += noise[i];
+        }
+        for (int i = 0; i < A; ++i) if (edges[i].move >= 0) {
+            edges[i].prior /= total;
+            if (mass > 0) edges[i].prior = .75f*edges[i].prior + .25f*noise[i]/mass;
+        }
+    }
+    Edge &select(float cpuct) {
+        float scale = cpuct * std::sqrt(float(1 + visits++));
+        float best = -1e30f;
+        int action = 20;
+        for (int i = 0; i < A; ++i) if (edges[i].move >= 0) {
+            auto &e = edges[i];
+            float q = e.visits ? e.sum/e.visits : value - .1f;
+            float score = q + scale*e.prior/(1 + e.visits);
+            if (score > best) { best = score; action = i; }
+        }
+        return edges[action];
+    }
+};
+
+struct Tree {
+    std::vector<Node> nodes;
+    std::vector<std::pair<Edge*, int>> path;
+    Board root, leaf;
+    int next;
+    void descend(float cpuct) {
+        path.clear();
+        leaf = root;
+        next = 0;
+        while (next >= 0) {
+            auto &edge = nodes[next].select(cpuct);
+            path.emplace_back(&edge, leaf.t);
+            leaf.step(edge.move);
+            next = edge.child;
+        }
+    }
+    void backup(float value) {
+        // Each edge is valued from its actor's viewpoint, even mid-turn.
+        for (auto &item : path) {
+            item.first->sum += item.second == leaf.t ? value : -value;
+            ++item.first->visits;
+        }
+    }
+};
+
+API Tree *begin_search(int n, int sims, const Board *boards, const float *pred,
+                       const float *noise) {
+    auto trees = new Tree[n];
+    for (int i = 0; i < n; ++i) {
+        auto &tree = trees[i];
+        tree.root = boards[i];
+        tree.nodes.reserve(sims+1);
+        tree.nodes.emplace_back().expand(tree.root, pred+i*(A+1), noise ? noise+i*A : nullptr);
+    }
+    return trees;
+}
+API int leaves(Tree *trees, int n, float cpuct, U *features) {
+    int count = 0;
+    for (int i = 0; i < n; ++i) {
+        auto &tree = trees[i];
+        tree.descend(cpuct);
+        auto &b = tree.leaf;
+        if (b.area[0]) {
+            int diff = b.area[b.t] - b.area[1-b.t];
+            tree.backup((diff > 0) - (diff < 0));
+        } else b.encode(features + F * count++);
+    }
+    return count;
+}
+API void expand(Tree *trees, int n, const float *pred) {
+    for (int i = 0; i < n; ++i) {
+        auto &tree = trees[i];
+        if (tree.leaf.area[0]) continue;
+        tree.path.back().first->child = tree.nodes.size();
+        tree.nodes.emplace_back().expand(tree.leaf, pred, nullptr);
+        tree.backup(pred[A]);
+        pred += A+1;
+    }
+}
+API void stats(Tree *trees, int n, float *visits, float *sums) {
+    for (int i = 0; i < n; ++i) for (auto &e : trees[i].nodes[0].edges) {
+        *visits++ = e.visits;
+        *sums++ = e.sum;
+    }
+}
+API void release(Tree *trees) { delete[] trees; }
