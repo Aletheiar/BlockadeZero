@@ -47,7 +47,7 @@ def publish(path):
     tag = 'train-'+name
     match = result['G14']
     notes = (f"{result['selfplay']['games']} self-play games, {result['selfplay']['samples']} training positions. "
-             f"Against frozen G14, {match['wins']} wins, {match['losses']} losses, "
+             f"Against frozen {match.get('opponent', 'G14')}, {match['wins']} wins, {match['losses']} losses, "
              f"{match['draws']} draws, {match['capped']} capped. Experimental checkpoint.")
     def release():
         return json.loads(command('gh','release','view',tag,'--json','assets,url'))

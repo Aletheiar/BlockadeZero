@@ -1,4 +1,4 @@
-// Cross-check native games and run the original G14 unchanged.
+// Cross-check games independently of the search helpers used by the bot.
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const fs = require('node:fs');
@@ -33,14 +33,20 @@ if(process.argv[2]==='verify') {
 } else if(process.argv[2]==='legal') {
   console.log(JSON.stringify(JSON.parse(fs.readFileSync(0,'utf8')).map(m=>replay(m,true).legal)));
 } else {
+  const opponent=process.argv[2]||'G14-browser';
+  assert(['G14','G14-browser','G14-original','LV3'].includes(opponent));
+  if(opponent==='G14-original'||opponent==='LV3') {
+    assert(e.playLevel,'The original engine.js is required for this opponent');
+  }
+  const searchRules=opponent==='G14-original'?e:require('../az/rules');
   // Keep the bot RNG and the position history between turns.
   const bots = new Map();
   require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
     const {id,seed,moves}=JSON.parse(line);
-    if(!bots.has(id)) bots.set(id,create(e,model,rng(seed)));
+    if(!bots.has(id)) bots.set(id,create(searchRules,model,rng(seed)));
     const {s,t,ap,history}=replay(moves);
     assert(!s.end && ap===5);
-    const seq=process.argv[2]==='LV3' ? e.playLevel(s,t,[],2,history)
+    const seq=opponent==='LV3' ? e.playLevel(s,t,[],2,history)
       : bots.get(id).search(s,t,{history,guard:true,sims:96}).path;
     assert(seq.length<=5);
     console.log(JSON.stringify(seq));

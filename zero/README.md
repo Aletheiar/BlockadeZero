@@ -10,6 +10,30 @@ python zero/run.py runs-zero/az01 --parent runs-zero/warm.pt
 
 [首轮下载](https://github.com/Aletheiar/BlockadeZero/releases/tag/train-az01)中的 warm.pt 放到 runs-zero 下即可使用该起点。也可以省略 --parent 从随机权重开始，使用独立的输出目录。已有旧版自战 runs/self13 和 runs/self14 时，运行 `python zero/fit.py --epochs 12` 可重新生成起点。预训练仅模仿完整对局的动作，价值头末层置零。训练阶段从双方自战获得新样本，不读测评集。
 
+## 基准版本对照
+
+G14 的权重一直相同。AZ01 至 AZ05 在本机评测时把协作包引擎交给 G14，油猴脚本和独立页面则使用仓库的 `az/rules.js`。两种实现的合法性和面积计算一致，但搜索封口的方法不同。早期结果中的 G14 对应下表的 G14-original。今后评测默认使用 G14-browser，并在结果中记录实际对手。命令行参数 `--opponent G14` 指向 G14-browser。原版引擎缺失时，选择 G14-original 或 LV3 会明确报错。
+
+以种子 751409 固定 12 组开局，第一组是标准开局，其余每方随机移动五步，每组交换先后手。上限 180 回合，AZ05 每步 64 次模拟，G14 预算 96。浏览器版复用脚本内的搜索与规则，并使用固定种子。胜负从左方看，未决单列。
+
+| 左方 | 右方 | 胜 | 负 | 平 | 未决 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| AZ05 | G14-original | 13 | 6 | 0 | 5 |
+| AZ05 | G14-browser | 0 | 6 | 11 | 7 |
+| AZ05 | LV3 | 5 | 12 | 7 | 0 |
+| G14-original | LV3 | 22 | 1 | 0 | 1 |
+| G14-browser | LV3 | 22 | 2 | 0 | 0 |
+
+原版封口搜索沿连接双方的路径找墙。两子相邻时，直接切断共用边可能让己方只剩一格，先封对手的其他出口再切断共用边却能保平。G14-original 的束搜索还会跳过已经隔离但没有赢的分支，候选耗尽后可能返回空回合。AZ05 的 13 场胜局都出现过这种空回合。将这 13 个局面分别交给 G14-browser 和 LV3，两者都能立即以 1∶1 结算。整局重跑时搜索可能从开局就有差异，因此表中成绩不能视作对旧胜局直接改判。
+
+[原始 AZ05 对 G14 棋谱](results/az05-g14.json)和[其余四组棋谱](results/az05-matched.json)共 120 局。运行 `node zero/compare.js` 核查开局、动作、终局及 13 个保平局面。安装原版协作包后还会复核 G14-original 的空回合和 LV3 的保平走法。下载 [AZ05](https://github.com/Aletheiar/BlockadeZero/releases/tag/train-az05) 的 model.pt 后可重新对局。
+
+```powershell
+python zero/arena.py runs-zero/az05/model.pt runs-zero/browser.json --opponent G14-browser --games 24 --seed 751409 --limit 180 --sims 64
+python zero/arena.py runs-zero/az05/model.pt runs-zero/original.json --opponent G14-original --games 24 --seed 751409 --limit 180 --sims 64
+python zero/arena.py runs-zero/az05/model.pt runs-zero/lv3.json --opponent LV3 --games 24 --seed 751409 --limit 180 --sims 64
+```
+
 ## 搜索与学习
 
 - 以行棋方为视角，15×15×16 输入包括双方位置、四向墙、距离、控制区、行程范围与剩余行动点。五个 48 通道残差块共享表示。策略头读取棋子处和全局特征，价值头预测当前方终局胜负。
@@ -39,7 +63,7 @@ python zero/iterate.py 3 --rounds 2 --window 3 --publish
 
 第四轮 512 盘自战有 4 盘未决，共 1,967 个位置，全部进入训练集。验证集没有未决局，无法据此评估识别未决的能力。与第三轮相同开局复测如下，列顺序为胜、负、平、未决。G14 评测上限为 180 回合，原版 LV3 为 120 回合，搜索预算为每步 64 次模拟。和每轮训练包中 8 局筛查分开报告。
 
-| 版本 | G14 共 24 局 | 原版 LV3 共 12 局 |
+| 版本 | G14-original 共 24 局 | 原版 LV3 共 12 局 |
 | --- | --- | --- |
 | AZ03 | [11 / 12 / 0 / 1](results/az03-g14.json) | [0 / 3 / 9 / 0](results/az03-lv3.json) |
 | AZ04 | [13 / 7 / 0 / 4](results/az04-g14.json) | [1 / 4 / 7 / 0](results/az04-lv3.json) |

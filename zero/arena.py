@@ -28,9 +28,14 @@ def opening(seed):
     return moves
 
 
-def arena(model, games, sims, seed, limit, other=None, baseline='G14'):
+def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser'):
     if games % 2 or games < 2:
         raise ValueError('arena requires pairs')
+    if baseline == 'G14':
+        baseline = 'G14-browser'
+    if other is None and baseline in ('LV3', 'G14-original'):
+        subprocess.run(['node', '-e', "if(!require('./az/game').engine.playLevel) "
+                        "throw Error('Original engine.js required')"], cwd=ROOT, check=True)
     ids = np.arange(games)
     boards = start(games)
     previous = np.full(games, -1, np.int32)
@@ -96,6 +101,7 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14'):
                   capped=int((areas[:, 0] == 0).sum()))
     print(baseline if other is None else 'parent', counts, flush=True)
     return dict(seed=seed, sims=sims, limit=limit, games=games, **counts,
+                opponent=baseline if other is None else 'parent',
                 areas=areas.tolist(), actions=records)
 
 
@@ -108,7 +114,8 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser()
     p.add_argument('model', type=Path)
     p.add_argument('output', type=Path)
-    p.add_argument('--opponent', choices=['G14', 'LV3'], default='G14')
+    p.add_argument('--opponent', choices=['G14', 'G14-browser', 'G14-original', 'LV3'],
+                   default='G14-browser')
     p.add_argument('--games', type=int, default=8)
     p.add_argument('--sims', type=int, default=64)
     p.add_argument('--seed', type=int, default=351003)
@@ -116,13 +123,10 @@ if __name__ == '__main__':
     args = p.parse_args()
     if args.output.exists():
         raise FileExistsError(args.output)
-    if args.opponent == 'LV3':
-        subprocess.run(['node', '-e', "if(!require('./az/game').engine.playLevel) process.exit(1)"],
-                       cwd=ROOT, check=True)
     model = network('cuda')
     restore(model, args.model)
     result = arena(model, args.games, args.sims, args.seed, args.limit, baseline=args.opponent)
-    result.update(opponent=args.opponent, model=hashlib.sha256(args.model.read_bytes()).hexdigest())
+    result.update(model=hashlib.sha256(args.model.read_bytes()).hexdigest())
     with args.output.open('x') as f:
         json.dump(result, f)
         f.write('\n')
