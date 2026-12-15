@@ -4,7 +4,7 @@ import subprocess
 import numpy as np
 import torch
 
-from arena import JS, verify
+from arena import JS, verify, rank_turns
 from core import advance, encode, network, start, transform
 from search import Predictor, search, previous_cells, selfplay
 
@@ -95,6 +95,19 @@ def backup():
     assert sums[0, 7] == 8 and pi[0, 7] == 1
     advance(b, ids[:, 7])
     assert b[0, 229:].tolist() == [105, 120]
+    # Two gaps remain. Move into reach, then build both walls within 4 AP.
+    b = start(1)
+    b[0, 225:229] = [106, 114, 1, 4]
+    for i in range(15):
+        if i not in (7, 8):
+            b[0, 15*i+6] |= 2
+            b[0, 15*i+7] |= 8
+    for _ in range(4):
+        ids, pi, _ = search(b, constant, 1)
+        advance(b, [ids[0, pi[0].argmax()]])
+        if b[0, 229]:
+            break
+    assert b[0, 229:].tolist() == [105, 120]
 
 
 def cutoffs():
@@ -137,6 +150,68 @@ def cutoffs():
     assert b[0, 229:].tolist() == [224, 1]
 
 
+def locked_draws():
+    # All thirteen historical wins against G14-original followed an empty
+    # turn. Even a policy that only wants to pass must now take the draw.
+    from core import ROOT
+    ref = json.loads((ROOT/'zero/results/az05-g14.json').read_text())
+    def passing(x, left):
+        out = np.zeros((len(x), 23), np.float32)
+        out[:, 20] = 100
+        return out
+    found = 0
+    for i, moves in enumerate(ref['actions']):
+        area = ref['areas'][i]
+        if area[i%2] <= area[1-i%2]:
+            continue
+        b = start(1)
+        for m in moves[:len(moves)-1-moves[::-1].index(675)]:
+            advance(b, [m])
+        assert b[0, 228] == 5
+        for _ in range(5):
+            ids, pi, sums = search(b, passing, 4)
+            a = pi[0].argmax()
+            assert np.isclose(sums[0, a], -.4)
+            advance(b, [ids[0, a]])
+            if b[0, 229]:
+                break
+        assert b[0, 229:].tolist() == [1, 1]
+        found += 1
+    assert found == 13
+
+    # Actor can lock up their rival with the last AP, leaving a forced
+    # draw. The value backed up to the attacking side must also be -0.1.
+    b = start(1)
+    b[0, 226] = 1
+    advance(b, [228])
+    b[0, 228] = 1
+    def seal(x, left):
+        out = np.zeros((len(x), 23), np.float32)
+        out[:, 12] = 100
+        return out
+    ids, pi, sums = search(b, seal, 1)
+    assert ids[0, 12] == 227 and np.isclose(sums[0, 12], -.1)
+
+
+def turn_ranking():
+    def options():
+        return [[dict(path=[1], score=1.), dict(path=[15], score=0.)],
+                [dict(path=[15, 30, 45, 60, 75], score=0.)]]
+
+    def favor_south(x, left):
+        pred = np.zeros((len(x), 23), np.float32)
+        pred[:, 2] = 8
+        return pred
+
+    b = start(2)
+    no_net = rank_turns(None, b, options(), [12, 12], neural=False)
+    with_net = rank_turns(favor_south, b, options(), [12, 12])
+    assert no_net[0]['moves'] == [1, 675]
+    assert with_net[0]['moves'] == [15, 675]
+    assert with_net[1]['moves'] == [15, 30, 45, 60, 75]
+    assert np.array_equal(b, start(2))
+
+
 if __name__ == '__main__':
     torch.set_num_threads(2)
     torch.manual_seed(12)
@@ -144,6 +219,8 @@ if __name__ == '__main__':
     symmetry(b)
     backup()
     cutoffs()
+    locked_draws()
+    turn_ranking()
     model = network('cpu')
     (states, _, z, groups, left), info, moves = selfplay(model, 8, 2, 349, 2)
     assert info['capped_samples'] > 0

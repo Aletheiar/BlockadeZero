@@ -147,7 +147,7 @@ function makePlanner(game, weights, random, helpers) {
     return list;
   }
 
-  function plan(s,t,{history=[],sims=96,noise=false,temperature=0,remaining=5}={}) {
+  function plan(s,t,{history=[],sims=96,noise=false,temperature=0,remaining=5,returnOptions=false}={}) {
     if(!Number.isInteger(remaining)||remaining<0||remaining>5) throw Error('Invalid action budget');
     if(!remaining||s.end) return {path:[]};
     const u=1-t;
@@ -195,6 +195,7 @@ function makePlanner(game, weights, random, helpers) {
     options.sort((a,b)=>b.final-a.final);
     if(forced && options[0].final<-40) return {path:forced.path};
     const best=options[0].final;
+    if(returnOptions) return {options:options.map(z=>({path:z.path,score:z.final}))};
     const mass=options.map(z=>Math.exp((z.final-best)/6));
     const total=mass.reduce((x,y)=>x+y);
     let selected=options[0];

@@ -28,11 +28,54 @@ def opening(seed):
     return moves
 
 
-def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser'):
+def rank_turns(predictor, boards, groups, remaining, neural=True):
+    """Rerank full-turn beam candidates with the trained AZ policy and value."""
+    positions, actions, routes = [], [], []
+    for i, options in enumerate(groups):
+        for option in options:
+            b = boards[i:i+1].copy()
+            first = len(positions)
+            seq = list(option['path'])
+            if len(seq) > 5:
+                raise ValueError('over budget')
+            for move in seq:
+                positions.append(b[0].copy())
+                actions.append(int(advance(b, [move])[0]))
+            if len(seq) < 5 and not b[0, 229]:
+                positions.append(b[0].copy())
+                actions.append(int(advance(b, [675])[0]))
+                seq.append(675)
+            option['moves'] = seq
+            # Forced wins, draws and fallback paths have no competing line.
+            if len(options) > 1:
+                assert not b[0, 229] and b[0, 228] == 5
+                routes.append((option, first, len(positions), i))
+                positions.append(b[0].copy())
+                actions.append(20)
+    if routes and neural:
+        x, ids = encode(np.array(positions))
+        clock = np.ones(len(positions), np.int32)
+        for _, lo, hi, i in routes:
+            clock[lo:hi] = remaining[i]
+            clock[hi] = max(1, remaining[i]-1)
+        pred = predictor(x, clock)
+        logits = np.where(ids >= 0, pred[:, :21], -np.inf)
+        logp = logits[np.arange(len(logits)), actions] - np.logaddexp.reduce(logits, axis=1)
+        for option, lo, hi, i in routes:
+            # Signed value is for the opponent. Draw and timeout costs are shared.
+            value = -pred[hi, 21] - pred[hi, 22]
+            option['score'] += 3*float(logp[lo:hi].mean()) + 16*float(value)
+    return [max(options, key=lambda z: z['score']) for options in groups]
+
+
+def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', mode='puct'):
     if games % 2 or games < 2:
         raise ValueError('arena requires pairs')
     if baseline == 'G14':
         baseline = 'G14-browser'
+    if mode != 'puct' and other is not None:
+        raise ValueError('whole-turn comparisons require a Node opponent')
+    reranked = decisions = 0
     if other is None and baseline in ('LV3', 'G14-original'):
         subprocess.run(['node', '-e', "if(!require('./az/game').engine.playLevel) "
                         "throw Error('Original engine.js required')"], cwd=ROOT, check=True)
@@ -61,18 +104,24 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser'):
                 idx = ids[active & (owner == player)]
                 if not len(idx):
                     continue
-                if predictor is None:
+                if predictor is None or mode != 'puct':
+                    planning = predictor is not None
                     for i in idx:
                         proc = workers[i % len(workers)]
-                        req = dict(id=int(i), seed=seed+int(i)//2, moves=records[i])
+                        req = dict(id=int(i), seed=seed+int(i)//2, moves=records[i], plans=planning)
                         print(json.dumps(req), file=proc.stdin, flush=True)
-                    for i in idx:
-                        proc = workers[i % len(workers)]
-                        seq = json.loads(proc.stdout.readline())
+                    replies = [json.loads(workers[i % len(workers)].stdout.readline()) for i in idx]
+                    if planning:
+                        choices = rank_turns(predictor, boards[idx], replies, limit-turns[idx],
+                                             neural=mode == 'hybrid')
+                        decisions += len(choices)
+                        reranked += sum(c is not group[0] for c, group in zip(choices, replies))
+                        replies = [c['moves'] for c in choices]
+                    for i, seq in zip(idx, replies):
                         for move in seq:
                             advance(boards[i:i+1], [move])
                         records[i].extend(seq)
-                        if len(seq) < 5 and not boards[i, 229]:
+                        if len(seq) < 5 and not boards[i, 229] and not planning:
                             advance(boards[i:i+1], [675])
                             records[i].append(675)
                         turns[i] += 1
@@ -100,7 +149,9 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser'):
                   draws=int(((diff == 0) & (areas[:, 0] > 0)).sum()),
                   capped=int((areas[:, 0] == 0).sum()))
     print(baseline if other is None else 'parent', counts, flush=True)
-    return dict(seed=seed, sims=sims, limit=limit, games=games, **counts,
+    budget = dict(sims=sims) if mode == 'puct' else dict(beam_budget=96, reranked=reranked,
+                                                         decisions=decisions)
+    return dict(seed=seed, mode=mode, limit=limit, games=games, **counts, **budget,
                 opponent=baseline if other is None else 'parent',
                 areas=areas.tolist(), actions=records)
 
@@ -120,12 +171,14 @@ if __name__ == '__main__':
     p.add_argument('--sims', type=int, default=64)
     p.add_argument('--seed', type=int, default=351003)
     p.add_argument('--limit', type=int, default=120)
+    p.add_argument('--mode', choices=['puct', 'hybrid', 'beam'], default='puct')
     args = p.parse_args()
     if args.output.exists():
         raise FileExistsError(args.output)
     model = network('cuda')
     restore(model, args.model)
-    result = arena(model, args.games, args.sims, args.seed, args.limit, baseline=args.opponent)
+    result = arena(model, args.games, args.sims, args.seed, args.limit,
+                   baseline=args.opponent, mode=args.mode)
     result.update(model=hashlib.sha256(args.model.read_bytes()).hexdigest())
     with args.output.open('x') as f:
         json.dump(result, f)

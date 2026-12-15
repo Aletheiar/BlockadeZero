@@ -101,3 +101,26 @@ python zero/audit.py runs-zero/az05
 python zero/iterate.py 6 --games 512 --sims 64 --limit 120 --epochs 3 --lr .0002 --eval-sims 64 --pairs 12 --eval-limit 180 --eval-seed 751409 --lv3 --publish
 python zero/audit.py runs-zero/az06
 ```
+
+## 第七轮的封口搜索
+
+第七轮在根节点遍历行动力可达的位置，把筑墙范围外不能切断的边缩成连通分量，枚举局部分割。找到可行分割后，按先外后内的顺序逐步验算胜负。该搜索覆盖先走后筑墙，可能遗漏交错的解法。若唯一出口通向对手，且本回合可以先封住其余出口再切断共用边，则按 1∶1 保平，搜索回传双方各 −0.1。用 `python zero/test.py` 复测原来的 13 个保平残局、双缺口封锁及换手时的符号。
+
+以下各组都是种子 751409、每组 24 局，180 回合上限。列顺序为胜、负、平、未决。使用相同开局便于比较，不代表独立泛化成绩。
+
+| 模型和搜索 | LV3 | G14-browser | 上一轮权重，使用本轮搜索 |
+| --- | --- | --- | --- |
+| [AZ06](results/az06.json) | 2 / 7 / 15 / 0 | 0 / 2 / 17 / 5 | 1 / 0 / 15 / 8 |
+| [AZ06 权重和第七轮搜索](results/az06-search07-lv3.json) | 5 / 4 / 15 / 0 | 未测 | 未测 |
+| [AZ07](results/az07.json) | 1 / 9 / 14 / 0 | 1 / 18 / 2 / 3 | 7 / 10 / 6 / 1 |
+
+AZ06 新增 512 局、82,121 个位置。AZ07 新增 384 局、51,214 个位置。两次均选择第一个 epoch。第七轮验证集上风险预测损失下降，但胜负误差没有下降，实战也未达到替换浏览器版 G14 的条件。第六轮复现用 train-az06 标签，第七轮用 train-az07。
+
+```powershell
+python zero/iterate.py 7 --games 384 --sims 64 --limit 120 --epochs 3 --lr .00015 --eval-sims 64 --pairs 12 --eval-limit 180 --eval-seed 751409 --lv3 --publish
+python zero/audit.py runs-zero/az07
+```
+
+### 整回合搜索对照
+
+在 `zero/arena.py` 中选择 --mode hybrid 即可用 AZ 权重为整回合候选路线打分。候选来自浏览器版的几何评分和对手应手搜索，关闭 G14 的两个旧网络。以预算 96 生成路线，再加上 3 倍平均动作对数概率和 16 倍换手后的己方期望收益。强制封口只有一条路线。--mode beam 关闭 AZ 网络打分，保留相同候选流程。对照实验单独统计，不计入默认 --mode puct 的训练评测。

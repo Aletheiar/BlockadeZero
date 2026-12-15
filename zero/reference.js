@@ -41,11 +41,21 @@ if(process.argv[2]==='verify') {
   const searchRules=opponent==='G14-original'?e:require('../az/rules');
   // Keep the bot RNG and the position history between turns.
   const bots = new Map();
+  const planners = new Map();
   require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
-    const {id,seed,moves}=JSON.parse(line);
-    if(!bots.has(id)) bots.set(id,create(searchRules,model,rng(seed)));
+    const {id,seed,moves,plans}=JSON.parse(line);
     const {s,t,ap,history}=replay(moves);
     assert(!s.end && ap===5);
+    if(plans) {
+      // Reuse the browser's geometric scoring and reply search, with the
+      // two legacy neural networks completely disabled.
+      if(!planners.has(id)) planners.set(id,create(require('../az/rules'),
+        {planner:'beam',policy:[],value:[],config:{...model.config,pScale:0,vScale:0}},rng(seed+12345)));
+      const result=planners.get(id).search(s,t,{history,sims:96,returnOptions:true});
+      console.log(JSON.stringify(result.options || [{path:result.path,score:0}]));
+      return;
+    }
+    if(!bots.has(id)) bots.set(id,create(searchRules,model,rng(seed)));
     const seq=opponent==='LV3' ? e.playLevel(s,t,[],2,history)
       : bots.get(id).search(s,t,{history,guard:true,sims:96}).path;
     assert(seq.length<=5);

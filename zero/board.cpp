@@ -76,6 +76,96 @@ struct Board {
             for (int j = 1; j <= 5; ++j) x[10+j] = 255 * (j == ap);
         }
     }
+    // If our only open edge leads straight to the rival we cannot move.
+    // Close all of their other exits before the shared edge to guarantee 1:1.
+    int locked_draw() const {
+        int here = p[t], rival = p[t^1];
+        for (int d = 0; d < 4; ++d) {
+            if (here + D[d] != rival || w[here] != (15 ^ (1 << d))) continue;
+            int first = 4+d, cost = 1;
+            for (int k = 0; k < 3; ++k) {
+                int slot = 8+3*d+k;
+                if (action(slot) >= 0) { first = slot; ++cost; }
+            }
+            return cost <= ap ? first : -1;
+        }
+        return -1;
+    }
+    // Contract all unbuildable edges, then test partitions of the small
+    // remaining graph. Only accept a cut after a legal, ordered replay.
+    int local_cut() const {
+        const int a = p[t], b = p[t^1];
+        int cells[225], group[225] = {}, count = 1;
+        group[a] = 1;
+        for (int d = 0; d < 4; ++d)
+            if (!(w[a] & (1<<d))) group[a+D[d]] = 1 << count++;
+        auto label = [&](int start) {
+            int n = 1, tag = 1 << count++;
+            cells[0] = start;
+            group[start] = tag;
+            for (int k = 0; k < n; ++k) {
+                int u = cells[k];
+                for (int d = 0; d < 4; ++d) if (!(w[u] & (1<<d))) {
+                    int v = u+D[d];
+                    if (!group[v]) { group[v] = tag; cells[n++] = v; }
+                }
+            }
+            return n;
+        };
+        if (!group[b] && label(b) > 112) return -1;
+        int slots[16], endpoints[16], n = 0;
+        for (int i = 19; i >= 4; --i) {
+            int m = action(i);
+            if (m < 0) continue;
+            int u = (m-225)/2, v = u + ((m-225)%2 ? 15 : 1);
+            if (!group[u]) label(u);
+            if (!group[v]) label(v);
+            slots[n] = i;
+            endpoints[n++] = group[u] | group[v];
+        }
+        // The middle cell is bit 0. Orthogonal adjacency gives at most
+        // four neighboring cells and eight outer cells beyond them.
+        for (int set = group[b]; set < (1<<count); set += 2) {
+            if (!(set & group[b])) continue;
+            int route[6], size = 0;
+            for (int j = 0; j < n; ++j) {
+                int part = set & endpoints[j];
+                if (part && part != endpoints[j]) route[size++] = slots[j];
+                if (size > ap) break;
+            }
+            if (!size || size > ap) continue;
+            Board test = *this;
+            for (int j = 0; j < size && !test.area[0]; ++j) {
+                int m = test.action(route[j]);
+                if (m < 0) break;
+                test.step(m);
+            }
+            if (test.area[t] > test.area[t^1]) return route[0];
+        }
+        return -1;
+    }
+    int winning_cut(int previous) const {
+        int q[225] = {p[t]}, first[225] = {-1}, n = 1;
+        U depth[225] = {}, seen[225] = {};
+        seen[p[t]] = 1;
+        for (int i = 0; i < n; ++i) {
+            Board test = *this;
+            test.p[t] = q[i];
+            test.ap -= depth[i];
+            int cut = test.local_cut();
+            if (cut >= 0) return i ? first[i] : cut;
+            if (test.ap <= 1) continue;
+            for (int d = 0; d < 4; ++d) if (!(w[q[i]] & (1<<d))) {
+                int v = q[i]+D[d];
+                if (v == p[t^1] || seen[v] || (!i && v == previous)) continue;
+                seen[v] = 1;
+                q[n] = v;
+                first[n] = i ? first[i] : d;
+                depth[n++] = depth[i]+1;
+            }
+        }
+        return -1;
+    }
     // Prove a win by approaching the opponent and closing its exits, the
     // shared edge last. Replay every wall and check the resulting area.
     int capture(int previous) const {
@@ -146,7 +236,10 @@ struct Node {
 
     // A proved one-action win needs no further exploration at the root.
     void solve(const Board &b, int previous, bool last_action) {
+        win = b.locked_draw();
+        if (win >= 0) return;
         win = b.capture(previous);
+        if (win < 0 && b.ap > 1) win = b.winning_cut(previous);
         if (win >= 0) return;
         int best = -2;
         for (int i = 4; i < 20; ++i) if (edges[i].move >= 0) {
@@ -253,6 +346,7 @@ API int leaves(Tree *trees, int n, float cpuct, U *features, int *remaining) {
             int diff = b.area[b.t] - b.area[1-b.t];
             tree.backup((diff > 0) - (diff < 0), diff == 0 ? tree.draw_cost : 0);
         } else if (!tree.left) tree.backup(0, tree.penalty);
+        else if (b.locked_draw() >= 0) tree.backup(0, tree.draw_cost);
         else if (b.capture(tree.previous) >= 0) tree.backup(1);
         else {
             tree.solved = false;
