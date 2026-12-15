@@ -183,3 +183,19 @@ python zero/holdout.py runs-zero/az09 runs-zero/az07/model.pt runs-zero/az08/mod
 | AZ09 | [24 / 0 / 0 / 0](results/az09-hybrid-LV3-846271.json) | [0 / 1 / 0 / 11](results/az09-hybrid-G14-browser-846271.json) | [4 / 2 / 0 / 6](results/az09-hybrid-G14-browser-long.json) |
 
 [同批验证位置](results/az09-holdout.json)含 18 局标准开局和 20 局中盘续弈。中盘续弈的策略交叉熵从 AZ08 的 1.937 降至 AZ09 的 1.863，期望奖励均方误差从 1.191 升至 1.235。样本较少，训练后对走法和收益的预测变化方向不同。AZ09 的 360 回合测试中 4 个胜局全部来自后手，尚不能判断整体优于 G14。
+
+### AZ09 补充测试
+
+第二批混合模式测试使用种子 2840232，包含标准开局和 11 个此前评测未使用的开局。每个开局交换先后手各下一局，束搜索预算为 96，回合上限为 180。下表合并种子 846271 和 2840232 的结果，按胜、负、平、未决排列。去重时每种开局位置只保留第一次出现的两局。
+
+| 对手 | 第二批 | 两批合计 | 按开局去重 |
+| --- | --- | --- | --- |
+| 原版 LV3 | [23 / 0 / 0 / 1](results/az09-hybrid-LV3-2840232.json) | 47 / 0 / 0 / 1 | 43 / 0 / 0 / 1 |
+| G14-browser | [3 / 2 / 0 / 19](results/az09-hybrid-G14-browser-2840232.json) | 3 / 3 / 0 / 30 | 3 / 3 / 0 / 28 |
+
+从项目根目录执行以下命令可回放棋谱并复核统计。
+
+```powershell
+python zero/check_matches.py zero/results/az09.json zero/results/az09-hybrid-LV3-846271.json zero/results/az09-hybrid-LV3-2840232.json
+python zero/check_matches.py zero/results/az09.json zero/results/az09-hybrid-G14-browser-846271.json zero/results/az09-hybrid-G14-browser-2840232.json
+```
