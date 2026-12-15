@@ -2,8 +2,8 @@
 import json
 import subprocess
 import numpy as np
-from core import ROOT, advance, encode, start
-from search import Predictor, search, previous_cells
+from core import ROOT, PENALTY, advance, encode, start
+from search import Predictor, search, previous_cells, initial_boards
 
 JS = str(ROOT / 'zero/reference.js')
 
@@ -64,36 +64,52 @@ def rank_turns(predictor, boards, groups, remaining, neural=True):
         for option, lo, hi, i in routes:
             # Signed value is for the opponent. Draw and timeout costs are shared.
             value = -pred[hi, 21] - pred[hi, 22]
+            if remaining[i] == 1 and getattr(predictor, 'hybrid', False):
+                value = -PENALTY
             option['score'] += 3*float(logp[lo:hi].mean()) + 16*float(value)
     return [max(options, key=lambda z: z['score']) for options in groups]
 
 
-def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', mode='puct'):
+def count_turns(moves):
+    turns = ap = 0
+    for m in moves:
+        ap += 1
+        if m == 675 or ap == 5:
+            turns += 1
+            ap = 0
+    if ap:
+        raise ValueError('prefix ends mid-turn')
+    return turns
+
+
+def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', mode='puct',
+          prefixes=None, workers_count=4):
     if games % 2 or games < 2:
         raise ValueError('arena requires pairs')
     if baseline == 'G14':
         baseline = 'G14-browser'
-    if mode != 'puct' and other is not None:
-        raise ValueError('whole-turn comparisons require a Node opponent')
     reranked = decisions = 0
     if other is None and baseline in ('LV3', 'G14-original'):
         subprocess.run(['node', '-e', "if(!require('./az/game').engine.playLevel) "
                         "throw Error('Original engine.js required')"], cwd=ROOT, check=True)
     ids = np.arange(games)
-    boards = start(games)
     previous = np.full(games, -1, np.int32)
-    records = [[] for _ in ids]
-    players = [Predictor(model), Predictor(other) if other is not None else None]
-    # One standard pair, then distinct randomized openings.
-    for i in range(2, games):
-        records[i] = opening(seed + i//2)
-        for move in records[i]:
-            advance(boards[i:i+1], [move])
-    turns = np.array([len(g)//5 for g in records])
+    if prefixes is None:
+        prefixes = [[] if i < 2 else opening(seed+i//2) for i in range(games)]
+    if len(prefixes) != games or workers_count < 1:
+        raise ValueError('invalid opening or worker count')
+    records = [list(g) for g in prefixes]
+    boards = initial_boards(records)
+    turns = np.array([count_turns(g) for g in records])
+    if turns.max() >= limit:
+        raise ValueError('no turns left for training')
+    first = Predictor(model, hybrid=mode == 'hybrid')
+    players = [first, first if other is model else
+               Predictor(other, hybrid=mode == 'hybrid') if other is not None else None]
     workers = []
-    if other is None:
+    if other is None or mode != 'puct':
         workers = [subprocess.Popen(['node', JS, baseline], text=True, stdin=subprocess.PIPE,
-                                    stdout=subprocess.PIPE) for _ in range(min(4, games))]
+                                    stdout=subprocess.PIPE) for _ in range(min(workers_count, games))]
     try:
         while True:
             active = (boards[:, 229] == 0) & (turns < limit)

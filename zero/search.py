@@ -5,13 +5,14 @@ import time
 import numpy as np
 import torch
 
-from core import DRAW_COST, PENALTY, advance, encode, native, ptr, start
+from core import DRAW_COST, IDENTITY_RISK, PENALTY, advance, encode, hybrid_logit, native, ptr, start
 
 native.begin_search.restype = ct.c_void_p
 
 
 class Predictor:
-    def __init__(self, model):
+    def __init__(self, model, hybrid=False):
+        self.hybrid = hybrid and not torch.equal(model.hybrid_risk, model.hybrid_risk.new_tensor(IDENTITY_RISK))
         self.device = next(model.parameters()).device
         self.model = copy.deepcopy(model).eval()
         self.graphs = {}
@@ -26,6 +27,8 @@ class Predictor:
 
     def forward(self, x, left):
         p, v, logit, draw_logit = self.model(x, left)
+        if self.hybrid:
+            logit = hybrid_logit(self.model, x, left, logit)
         risk = logit.float().sigmoid()
         draw = (1-risk)*draw_logit.float().sigmoid()
         signed = (1-risk-draw)*v

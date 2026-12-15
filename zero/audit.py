@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import numpy as np
 
-from arena import opening, verify
+from arena import count_turns, opening, verify
 from core import advance, encode, start
 from search import initial_boards
 
@@ -29,7 +29,7 @@ def audit(path):
             continue
         m = result[key]
         assert len(m['actions']) == len(m['areas']) == m['games']
-        for k in ('seed','games','sims','limit'):
+        for k in ('seed','games','beam_budget' if 'beam_budget' in m else 'sims','limit'):
             assert m[k] == result['G14'][k]
         for i, moves in enumerate(m['actions']):
             if i >= 2:
@@ -52,7 +52,8 @@ def audit(path):
         assert (z == -selfplay['draw_cost']).sum() == selfplay['draw_samples']
     assert np.allclose(pi.sum(1), 1) and np.isfinite(pi).all() and pi.min() >= 0
     assert not pi[encode(b)[1] < 0].any()
-    counts = pi*selfplay['sims']
+    league = 'league' in selfplay
+    counts = pi*selfplay['sims']*(4 if league else 1)
     assert np.allclose(counts, counts.round(), atol=1e-5)
     assert len(b) == selfplay['samples']
     state = start(len(games))
@@ -71,6 +72,18 @@ def audit(path):
         games = [g[len(p):] for g, p in zip(games, prefixes)]
         assert sum(map(len,games)) == selfplay['actions'] == selfplay['samples']
     clocks = np.full(len(games), selfplay['limit'])
+    if league:
+        clocks -= np.array([count_turns(p) for p in prefixes])
+        families = np.array(selfplay['families'])
+        training = result['training']
+        valid = np.isin(np.arange(len(games)), np.array(training['validation_games']) -
+                        (training['games']-len(games)))
+        assert not np.intersect1d(families[valid], families[~valid]).size
+        assert valid[groups].sum() == training['validation']
+        for i, source in enumerate(families):
+            if i != source:
+                assert clocks[i] == 90
+                assert prefixes[i] == (prefixes[source]+games[source])[:len(prefixes[i])]
     previous = np.full(len(games), -1, dtype=int)
     offset = reversals = walks = 0
     for k in range(max(map(len, games))):
@@ -96,7 +109,11 @@ def audit(path):
         indices = advance(before, moves)
         clocks[active] -= (before[:, 228] == 5)
         state[active] = before
-        assert (pi[sl][np.arange(len(selection)), indices[done]] > 0).all()
+        chosen = pi[sl][np.arange(len(selection)), indices[done]]
+        if league:
+            assert (chosen[z[sl] == 1] >= .25).all()
+        else:
+            assert (chosen > 0).all()
         offset += len(selection)
     assert offset == len(b) and np.array_equal(state[:, 229:], areas)
     assert (clocks[areas[:, 0] == 0] == 0).all() and clocks.min() >= 0

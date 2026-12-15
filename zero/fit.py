@@ -38,7 +38,8 @@ def demonstrations(paths):
     return b, np.eye(21, dtype=np.float32)[moves], z, np.array(groups), np.ones(len(b), np.int32)
 
 
-def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False, fresh_games=None):
+def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False, fresh_games=None,
+        validation=None, hybrid_start=None):
     device = next(model.parameters()).device
     b, pi, z, groups, remaining = data
     x, ids = encode(b)
@@ -57,7 +58,14 @@ def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False,
         capped = np.intersect1d(eligible, np.unique(groups[z.cpu().numpy() < -1]))
         if len(capped) >= 2 and not np.isin(holdout, capped).any():
             holdout[-1] = rng.choice(capped)
+    if validation is not None:
+        holdout = np.asarray(validation)
+        if not len(holdout) or not np.isin(holdout, eligible).all():
+            raise ValueError('invalid validation games')
     valid = np.isin(groups, holdout)
+    # PUCT risk labels come from PUCT games. Hybrid risk is calibrated
+    # separately at turn boundaries, where it is used for reranking.
+    puct = torch.as_tensor(groups < hybrid_start, device=device) if hybrid_start is not None else None
     train, test = [torch.as_tensor(np.flatnonzero(a), device=device) for a in (~valid, valid)]
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4, fused=device.type=='cuda')
     if opt_state is not None:
@@ -78,9 +86,11 @@ def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False,
         capped = z[idx] < -1
         drawn = z[idx] == -DRAW_COST
         outcome = ((value.float()-z[idx]).square() * ~(capped | drawn)).mean()
-        risk_loss = fn.binary_cross_entropy_with_logits(risk.float(), capped.float())
+        risk_loss = fn.binary_cross_entropy_with_logits(risk.float(), capped.float(), reduction='none')
+        if puct is not None:
+            risk_loss = risk_loss * puct[idx]
         draw_loss = fn.binary_cross_entropy_with_logits(draw.float(), drawn.float(), reduction='none')
-        return -(p*logp).sum(1).mean(), outcome, risk_loss, (draw_loss * ~capped).mean()
+        return -(p*logp).sum(1).mean(), outcome, risk_loss.mean(), (draw_loss * ~capped).mean()
 
     @torch.no_grad()
     def evaluate():

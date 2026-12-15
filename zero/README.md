@@ -199,3 +199,22 @@ python zero/holdout.py runs-zero/az09 runs-zero/az07/model.pt runs-zero/az08/mod
 python zero/check_matches.py zero/results/az09.json zero/results/az09-hybrid-LV3-846271.json zero/results/az09-hybrid-LV3-2840232.json
 python zero/check_matches.py zero/results/az09.json zero/results/az09-hybrid-G14-browser-846271.json zero/results/az09-hybrid-G14-browser-2840232.json
 ```
+## 从 AZ10 开始的混合模式训练
+
+每轮使用上一轮模型和优化器，另冻结 G14-browser 和前两轮的模型。100 局分为 40 局混合自战、30 局对 G14、20 局对 G14 的中盘续弈、6 局对原版 LV3、4 局对历史模型。训练开局双方各走四步再筑一面墙，固定评测使用标准或纯移动开局。续弈取自本轮对 G14 的前 30 局，在第 90 回合选最近 20 回合筑墙最少的 20 个未结束局面，保留前史并换随机种子，剩余 90 回合。训练和评测均用 180 回合上限。双方的胜、负、平、未决目标保持 +1、−1、−0.1、−1.5。
+
+每一步在 GPU 上用 96 次 PUCT 模拟重新构造策略目标。赢家的目标为 75% 访问分布和 25% 实际动作，其他位置只用访问分布。历史前缀不生成训练目标。模型还回放 AZ08、AZ09 的探索性自战样本，从 AZ11 开始加入上一轮混合对局。每轮保留整局验证集，同一局及其续弈始终在同一侧。
+
+逐步 PUCT 的未决预测头继续学习探索性自战。混合模式另在本轮训练集的回合起点拟合带正则化的逻辑回归，输入包括未决预测头原始输出、剩余回合、墙数、可达格数量及双方距离，参数随 model.pt 保存。验证损失数组第三项在混合验证集上被屏蔽，不能当作预测误差。实际误差见 training.calibration 和评测中的 risk_by_clock。Brier 分数是未决概率与实际未决标签之差的平方均值，越小越好。评测按剩余回合筛选尚在进行的对局，旧、新模型在同一批局面上比较，不能视为两次独立对战。
+
+运行前将各轮的模型、优化器和样本放入 runs-zero/azNN 下，两个 PUCT 回放目录还需 result.json。需要原版 LV3 引擎。以下命令会先训练、复核，再把本轮指标提交到 main 并上传六个检查点附件，核对 SHA-256 后才进入下一轮。仅本地训练时去掉 --publish。
+
+```powershell
+python zero/train_league.py 10 --rounds 1 --publish
+python zero/test.py
+python zero/audit.py runs-zero/az10
+```
+
+[AZ10 主评测](results/az10.json)使用种子 2840232。每个对手各 24 局，G14 为 2 胜 9 负 13 未决，LV3 为 23 胜 1 负。在 G14 剩 60 回合的 17 个局面上，AZ09 和 AZ10 的 Brier 分数分别为 0.619 和 0.183。对 LV3 剩 120 回合时，AZ10 预测均值 71.2%，18 局实际均已在上限前结束。这一轮同时高估了对弱对手的未决概率。
+
+补充种子 846271 的 [G14 棋谱](results/az10-hybrid-G14-browser-846271.json)为 0 胜 1 负 11 未决，[LV3 棋谱](results/az10-hybrid-LV3-846271.json)为 24 胜。两批合计对 G14 为 2 胜 10 负 24 未决，对 LV3 为 47 胜 1 负，均含重复开局。

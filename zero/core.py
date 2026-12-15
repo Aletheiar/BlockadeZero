@@ -12,6 +12,7 @@ from torch import nn
 ROOT = Path(__file__).resolve().parents[1]
 PENALTY = 1.5
 DRAW_COST = .1
+IDENTITY_RISK = (0., 1., 0., 0., 0., 0., 0.)
 CACHE = ROOT / 'runs-zero'
 CACHE.mkdir(exist_ok=True)
 src = Path(__file__).with_name('board.cpp')
@@ -87,6 +88,9 @@ class Network(nn.Module):
         self.draw = nn.Linear(width*2, 1)
         nn.init.zeros_(self.draw.weight)
         nn.init.constant_(self.draw.bias, -3.)
+        # An identity map on older checkpoints. The deployment calibrator is
+        # fitted separately on full-turn games, not on exploratory PUCT labels.
+        self.register_buffer('hybrid_risk', torch.tensor(IDENTITY_RISK))
 
     def forward(self, x, left):
         x = x.permute(0, 3, 1, 2).to(self.body[0].weight.dtype) / 255.
@@ -101,10 +105,25 @@ class Network(nn.Module):
 
 def restore(model, path):
     state = torch.load(path, weights_only=True, map_location='cpu')
+    state.setdefault('hybrid_risk', torch.tensor(IDENTITY_RISK))
     for head in ('timeout.', 'draw.'):
         if not any(k.startswith(head) for k in state):
             state.update({k:v for k,v in model.state_dict().items() if k.startswith(head)})
     model.load_state_dict(state)
+
+
+def risk_features(x, left, logit):
+    """D4-invariant features at the start of a turn. No future moves or opponent IDs."""
+    r = left.float()
+    walls = (x[:, :, :, 2:6].float().sum((1, 2, 3))/255 - 60)/2
+    both = x[:, :, :, 9:11].float().sum((1, 2, 3))/255
+    separation = (x[:, :, :, 0].float()*x[:, :, :, 7].float()).sum((1, 2))/(255*255)
+    return torch.stack((torch.ones_like(r), logit.float(), (r-90)/90,
+                        (walls-120)/60, (both-50)/40, separation, torch.log(r)/5), 1)
+
+
+def hybrid_logit(model, x, left, logit):
+    return (risk_features(x, left, logit)*model.hybrid_risk.float()).sum(1)
 
 
 def network(device):

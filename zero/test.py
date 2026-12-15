@@ -4,7 +4,9 @@ import subprocess
 import numpy as np
 import torch
 
-from arena import JS, verify, rank_turns
+from arena import JS, arena, count_turns, verify, rank_turns
+from calibration import calibrate
+from league import openings, stalled
 from core import advance, encode, network, start, transform
 from search import Predictor, search, previous_cells, selfplay, initial_boards
 
@@ -233,6 +235,39 @@ def turn_ranking():
     assert with_net[1]['moves'] == [15, 30, 45, 60, 75]
     assert np.array_equal(b, start(2))
 
+    def score_after(x, left):
+        pred = np.zeros((len(x), 23), np.float32)
+        pred[2, 22] = 1.5
+        return pred
+    score_after.hybrid = True
+    assert rank_turns(score_after, b[:1], options()[:1], [2])[0]['path'] == [15]
+    assert rank_turns(score_after, b[:1], options()[:1], [1])[0]['path'] == [1]
+
+
+def league_checks():
+    paths = openings(8, 721)
+    assert paths == openings(8, 721)
+    assert all(count_turns(p) == 2 and sum(m >= 225 for m in p) == 2 for p in paths)
+    assert stalled([paths[0]+[675]*90, paths[1]], 1) == [(0, paths[0]+[675]*88)]
+    b = initial_boards(paths)
+    model = network('cpu')
+    x = encode(b)[0]
+    left = np.arange(1,9,dtype=np.int32)
+    raw = Predictor(model)(x,left)
+    assert np.array_equal(raw, Predictor(model,hybrid=True)(x,left))
+    z = np.array([-1.5,1,-1.5,-1,-1.5,-1.5,1,-1.5])
+    data = (b,None,z,np.arange(8),left)
+    before = calibrate(model, data, [6,7])
+    z[6:] = -1
+    after = calibrate(model, data, [6,7])
+    assert before['weights'] == after['weights'] and before['train_turns'] == 6
+    assert np.array_equal(raw, Predictor(model)(x,left))
+    assert not np.allclose(raw[:,22], Predictor(model,hybrid=True)(x,left)[:,22])
+    for other in (None,model):
+        match = arena(model,2,0,812,4,other=other,mode='hybrid',prefixes=paths[:2])
+        assert match['capped'] == 2
+        assert all(count_turns(g) == 4 for g in match['actions'])
+
 
 if __name__ == '__main__':
     torch.set_num_threads(2)
@@ -243,6 +278,7 @@ if __name__ == '__main__':
     cutoffs()
     locked_draws()
     turn_ranking()
+    league_checks()
     model = network('cpu')
     curriculum(model)
     (states, _, z, groups, left), info, moves = selfplay(model, 8, 2, 349, 2)

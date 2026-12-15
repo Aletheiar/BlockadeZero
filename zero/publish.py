@@ -51,7 +51,8 @@ def publish(path):
     command('git','push','origin','main')
     tag = 'train-'+name
     match = result['G14']
-    notes = (f"{result['selfplay']['games']} self-play games, {result['selfplay']['samples']} training positions. "
+    kind = 'hybrid league' if 'league' in result['selfplay'] else 'self-play'
+    notes = (f"{result['selfplay']['games']} {kind} games, {result['selfplay']['samples']} positions. "
              f"Against frozen {match.get('opponent', 'G14')}, {match['wins']} wins, {match['losses']} losses, "
              f"{match['draws']} draws, {match['capped']} capped. Experimental checkpoint.")
     if 'LV3' in result:
