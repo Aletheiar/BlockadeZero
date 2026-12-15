@@ -124,3 +124,24 @@ python zero/audit.py runs-zero/az07
 ### 整回合搜索对照
 
 在 `zero/arena.py` 中选择 --mode hybrid 即可用 AZ 权重为整回合候选路线打分。候选来自浏览器版的几何评分和对手应手搜索，关闭 G14 的两个旧网络。以预算 96 生成路线，再加上 3 倍平均动作对数概率和 16 倍换手后的己方期望收益。强制封口只有一条路线。--mode beam 关闭 AZ 网络打分，保留相同候选流程。对照实验单独统计，不计入默认 --mode puct 的训练评测。
+
+### AZ07 整回合搜索实测
+
+两批均使用原版 LV3、每局上限 180 回合、先后手互换。以下按胜、负、平、未决记录。第一批开局也用于前面的训练筛查。第二批更换种子，保留相同配置，不把评测棋谱用于训练。
+
+| 模式 | 种子 751409 | 种子 846271 | 按开局位置去重 |
+| --- | --- | --- | --- |
+| 束搜索，无神经网络 | [21 / 2 / 0 / 1](results/az07-beam-LV3-751409.json) | [21 / 3 / 0 / 0](results/az07-beam-LV3-846271.json) | 35 / 4 / 0 / 1 |
+| 束搜索加 AZ07 打分 | [24 / 0 / 0 / 0](results/az07-hybrid-LV3-751409.json) | [24 / 0 / 0 / 0](results/az07-hybrid-LV3-846271.json) | 40 / 0 / 0 / 0 |
+
+去重按双方开局位置保留首次出现的一对，标准开局保留一次。每组包含两局，20 组共 40 局。路线打分在 1,940 个回合中有 600 次改变了搜索原本排第一的选择。关闭网络依旧能赢大部分对局，这些结果同时反映了候选生成和网络打分的作用。样本量有限，不能推断任意开局的胜率。用相同混合配置[对 G14-browser 的 12 局](results/az07-hybrid-G14-browser-846271.json)为 2 胜 4 负 6 未决，浏览器版本继续使用 G14。
+
+复现时用当前 main 的训练代码，将 [AZ07 预发行版](https://github.com/Aletheiar/BlockadeZero/releases/tag/train-az07) 的 model.pt 放入 runs-zero/az07。运行以下命令需要本地原版引擎。复核公开棋谱无需 GPU 或原版引擎。
+
+```powershell
+python zero/arena.py runs-zero/az07/model.pt runs-zero/hybrid-check.json --mode hybrid --opponent LV3 --games 24 --seed 846271 --limit 180
+python zero/arena.py runs-zero/az07/model.pt runs-zero/beam-check.json --mode beam --opponent LV3 --games 24 --seed 846271 --limit 180
+python zero/check_matches.py zero/results/az07.json zero/results/az07-hybrid-LV3-751409.json zero/results/az07-hybrid-LV3-846271.json
+python zero/check_matches.py zero/results/az07.json zero/results/az07-beam-LV3-751409.json zero/results/az07-beam-LV3-846271.json
+python zero/check_matches.py zero/results/az07.json zero/results/az07-hybrid-G14-browser-846271.json
+```
