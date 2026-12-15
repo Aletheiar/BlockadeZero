@@ -75,17 +75,21 @@ def run(args):
     model = network('cuda')
     model.load_state_dict(parent.state_dict())
     opt_state = torch.load(args.optimizer, map_location='cpu', weights_only=True) if args.optimizer else None
-    training, optimizer = fit(model, data, args.epochs, args.batch, args.lr, args.seed, opt_state)
+    training, optimizer = fit(model, data, args.epochs, args.batch, args.lr, args.seed, opt_state,
+                              fresh_games=args.games)
     torch.save(model.state_dict(), out/'model.pt')
     torch.save(optimizer, out/'optimizer.pt')
-    test = dict(games=args.pairs*2, sims=args.eval_sims, seed=args.seed+100000, limit=args.eval_limit)
+    test = dict(games=args.pairs*2, sims=args.eval_sims,
+                seed=args.seed+100000 if args.eval_seed is None else args.eval_seed,
+                limit=args.eval_limit)
+    extra = {'LV3': arena(model, **test, baseline='LV3')} if args.lv3 else {}
     vs_g14 = arena(model, **test)
     vs_parent = arena(model, **test, other=parent)
     result = dict(parent=parent_hash, model=sha(out/'model.pt'), gpu=torch.cuda.get_device_name(),
                   torch=str(torch.__version__), selfplay=info, verified=checked, training=training,
                   replay=[sha(p) for p in args.replay], lr=args.lr, batch=args.batch,
                   optimizer=sha(args.optimizer) if args.optimizer else None,
-                  G14=vs_g14, previous=vs_parent, seconds=time.monotonic()-t)
+                  G14=vs_g14, previous=vs_parent, seconds=time.monotonic()-t, **extra)
     (out/'result.json').write_text(json.dumps(result, indent=2)+'\n')
 
 
@@ -102,6 +106,8 @@ if __name__ == '__main__':
     p.add_argument('--pairs', type=int, default=4)
     p.add_argument('--eval-limit', type=int, default=120)
     p.add_argument('--eval-sims', type=int, default=48)
+    p.add_argument('--eval-seed', type=int, help='fixed paired opening set for every opponent')
+    p.add_argument('--lv3', action='store_true', help='also evaluate the original LV3 on the same openings')
     p.add_argument('--batch', type=int, default=512)
     p.add_argument('--lr', type=float, default=.0005)
     p.add_argument('--epochs', type=int, default=5)

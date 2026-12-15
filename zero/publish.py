@@ -30,7 +30,9 @@ def publish(path):
         assert hashes['warm.pt'] == result['parent']
     report = ROOT/'zero/results'/f'{name}.json'
     summary = {**result, 'sha256': hashes}
-    for key in ('G14', 'previous'):
+    for key in ('G14', 'previous', 'LV3'):
+        if key not in result:
+            continue
         summary[key] = {k:v for k,v in result[key].items() if k != 'actions'}
     content = json.dumps(summary, indent=2)+'\n'
     if report.exists() and report.read_text() != content:
@@ -49,6 +51,10 @@ def publish(path):
     notes = (f"{result['selfplay']['games']} self-play games, {result['selfplay']['samples']} training positions. "
              f"Against frozen {match.get('opponent', 'G14')}, {match['wins']} wins, {match['losses']} losses, "
              f"{match['draws']} draws, {match['capped']} capped. Experimental checkpoint.")
+    if 'LV3' in result:
+        lv = result['LV3']
+        notes += (f" Against LV3, {lv['wins']} wins, {lv['losses']} losses, "
+                  f"{lv['draws']} draws, {lv['capped']} capped.")
     def release():
         return json.loads(command('gh','release','view',tag,'--json','assets,url'))
     if not command('git','ls-remote','origin','refs/tags/'+tag):

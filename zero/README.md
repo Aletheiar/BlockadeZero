@@ -90,3 +90,14 @@ python zero/arena.py runs-zero/az04/model.pt runs-zero/g14-check.json --games 24
 python zero/iterate.py 5 --games 256 --sims 48 --limit 120 --epochs 2 --lr .0002 --eval-sims 64 --publish
 python zero/audit.py runs-zero/az05
 ```
+
+## 第六轮起的训练评测
+
+训练默认在本轮新对局里按整局留出约 10% 作验证，旧经验只参与训练。若新对局至少有两局未决，验证集至少留一局未决。每个 epoch 计算策略交叉熵、胜负均方误差、未决与平局交叉熵，按训练目标的权重 1、1、1.5、0.1 求和，保存总损失最低的 epoch 及对应的优化器状态。模型能否替换默认版本仍以实际对局为准。
+
+使用 --lv3 增加对原版 LV3 的评测，需要本地协作包。--eval-seed 固定所有对手的开局种子。以下命令从 AZ05 继续，评测使用与 AZ05 对照组相同的 12 组开局，每组交换先后手。
+
+```powershell
+python zero/iterate.py 6 --games 512 --sims 64 --limit 120 --epochs 3 --lr .0002 --eval-sims 64 --pairs 12 --eval-limit 180 --eval-seed 751409 --lv3 --publish
+python zero/audit.py runs-zero/az06
+```

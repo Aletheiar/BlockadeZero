@@ -1,5 +1,6 @@
 """Fit legal policy targets and final outcomes from the side to act."""
 import argparse
+import copy
 import json
 import time
 
@@ -37,7 +38,7 @@ def demonstrations(paths):
     return b, np.eye(21, dtype=np.float32)[moves], z, np.array(groups), np.ones(len(b), np.int32)
 
 
-def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False):
+def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False, fresh_games=None):
     device = next(model.parameters()).device
     b, pi, z, groups, remaining = data
     x, ids = encode(b)
@@ -49,7 +50,14 @@ def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False)
     games = rng.permutation(np.unique(groups))
     if len(games) < 2:
         raise ValueError('need two games for a whole-game split')
-    valid = np.isin(groups, games[:max(1, len(games)//10)])
+    # Only new games can provide positions not previously seen in replay.
+    eligible = games if fresh_games is None else games[games >= groups.max()+1-fresh_games]
+    holdout = eligible[:max(1, len(eligible)//10)].copy()
+    if fresh_games is not None:
+        capped = np.intersect1d(eligible, np.unique(groups[z.cpu().numpy() < -1]))
+        if len(capped) >= 2 and not np.isin(holdout, capped).any():
+            holdout[-1] = rng.choice(capped)
+    valid = np.isin(groups, holdout)
     train, test = [torch.as_tensor(np.flatnonzero(a), device=device) for a in (~valid, valid)]
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4, fused=device.type=='cuda')
     if opt_state is not None:
@@ -83,8 +91,10 @@ def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False)
         return metrics.tolist()
 
     t = time.monotonic()
-    info = dict(games=len(games), train=len(train), validation=len(test), before=evaluate(), epochs=[])
+    info = dict(games=len(games), train=len(train), validation=len(test), before=evaluate(), epochs=[],
+                validation_games=holdout.tolist(), validation_capped_samples=int((z[test] < -1).sum()))
     print('training', info, flush=True)
+    best = float('inf')
     for epoch in range(epochs):
         model.train()
         for idx in train[torch.randperm(len(train), device=device)].split(batch):
@@ -94,11 +104,19 @@ def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False)
             torch.nn.utils.clip_grad_norm_(model.parameters(), 2.)
             optimizer.step()
         info['epochs'].append(evaluate())
+        p, v, r, d = info['epochs'][-1]
+        score = p if policy_only else p + v + PENALTY*r + DRAW_COST*d
+        if score < best:
+            best = score
+            info['selected_epoch'] = epoch+1
+            weights = copy.deepcopy(model.state_dict())
+            moments = copy.deepcopy(optimizer.state_dict())
         print('epoch', epoch+1, info['epochs'][-1], round(time.monotonic()-t, 2), flush=True)
     info['seconds'] = time.monotonic()-t
     if device.type == 'cuda':
         info['peak_MiB'] = torch.cuda.max_memory_allocated()/2**20
-    return info, optimizer.state_dict()
+    model.load_state_dict(weights)
+    return info, moments
 
 
 if __name__ == '__main__':

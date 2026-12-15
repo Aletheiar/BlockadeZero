@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import numpy as np
 
-from arena import verify
+from arena import opening, verify
 from core import advance, encode, start
 
 
@@ -23,8 +23,16 @@ def audit(path):
     games = json.loads((path/'games.json').read_text())
     areas = np.array(selfplay['areas'])
     assert verify(games, areas.tolist()) == result['verified']
-    for key in ('G14', 'previous'):
+    for key in ('G14', 'previous', 'LV3'):
+        if key not in result:
+            continue
         m = result[key]
+        assert len(m['actions']) == len(m['areas']) == m['games']
+        for k in ('seed','games','sims','limit'):
+            assert m[k] == result['G14'][k]
+        for i, moves in enumerate(m['actions']):
+            if i >= 2:
+                assert moves[:10] == opening(m['seed'] + i//2)
         verify(m['actions'], m['areas'])
         a = np.array(m['areas'])
         diff = (a[:, 0] - a[:, 1]) * (1 - 2 * (np.arange(len(a)) % 2))
