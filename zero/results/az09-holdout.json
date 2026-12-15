@@ -1,0 +1,50 @@
+{
+  "validation": "az09",
+  "models": {
+    "az07": {
+      "sha256": "53ab28c6a5c49af7a6fd12f612e5c3414c3d18a0a690b018e2bb284b7664f648",
+      "standard": {
+        "games": 18,
+        "positions": 3255,
+        "policy_ce": 2.0695862770080566,
+        "reward_mse": 0.9183800220489502
+      },
+      "resumed": {
+        "games": 20,
+        "positions": 811,
+        "policy_ce": 1.9721355438232422,
+        "reward_mse": 1.4825432300567627
+      }
+    },
+    "az08": {
+      "sha256": "e5706724a8ff22254ca057449a058965888c448365baf7f40b881ee0cb29593f",
+      "standard": {
+        "games": 18,
+        "positions": 3255,
+        "policy_ce": 2.0547335147857666,
+        "reward_mse": 0.9059870839118958
+      },
+      "resumed": {
+        "games": 20,
+        "positions": 811,
+        "policy_ce": 1.93707275390625,
+        "reward_mse": 1.1905434131622314
+      }
+    },
+    "az09": {
+      "sha256": "798c94eda40a3e6ebfcaa3d3ef14912e37bd8906230055a78a18e0adf7dbdb2e",
+      "standard": {
+        "games": 18,
+        "positions": 3255,
+        "policy_ce": 2.054847002029419,
+        "reward_mse": 0.9209471940994263
+      },
+      "resumed": {
+        "games": 20,
+        "positions": 811,
+        "policy_ce": 1.8630520105361938,
+        "reward_mse": 1.2348207235336304
+      }
+    }
+  }
+}

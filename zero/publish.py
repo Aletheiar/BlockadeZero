@@ -20,6 +20,9 @@ def publish(path):
         raise ValueError('expected an iteration directory such as az01')
     result = json.loads((path/'result.json').read_text())
     files = [path/x for x in ('model.pt', 'optimizer.pt', 'samples.npz', 'games.json', 'result.json')]
+    if 'starts_sha256' in result['selfplay']:
+        files.append(path/'starts.json')
+        assert hashlib.sha256(files[-1].read_bytes()).hexdigest() == result['selfplay']['starts_sha256']
     if (path/'initial.pt').exists():
         files.append(path/'initial.pt')
     if name == 'az01' and not (path/'initial.pt').exists():

@@ -7,6 +7,7 @@ import numpy as np
 
 from arena import opening, verify
 from core import advance, encode, start
+from search import initial_boards
 
 
 def audit(path):
@@ -55,6 +56,20 @@ def audit(path):
     assert np.allclose(counts, counts.round(), atol=1e-5)
     assert len(b) == selfplay['samples']
     state = start(len(games))
+    if 'starts_sha256' in selfplay:
+        raw = (path/'starts.json').read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == selfplay['starts_sha256']
+        prefixes = json.loads(raw)
+        prefixes.extend([] for _ in range(len(games)-len(prefixes)))
+        assert len(prefixes) == len(games)
+        assert list(map(len, prefixes)) == selfplay['prefix_lengths']
+        assert sum(map(len, prefixes)) == selfplay['prefix_actions']
+        assert all(game[:len(p)] == p for game, p in zip(games, prefixes))
+        assert sum(bool(p) for p in prefixes) == selfplay['resumed_games']
+        assert np.count_nonzero(np.array(selfplay['prefix_lengths'])[groups]) == selfplay['resumed_samples']
+        state = initial_boards(prefixes)
+        games = [g[len(p):] for g, p in zip(games, prefixes)]
+        assert sum(map(len,games)) == selfplay['actions'] == selfplay['samples']
     clocks = np.full(len(games), selfplay['limit'])
     previous = np.full(len(games), -1, dtype=int)
     offset = reversals = walks = 0

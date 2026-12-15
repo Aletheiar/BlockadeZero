@@ -145,3 +145,41 @@ python zero/check_matches.py zero/results/az07.json zero/results/az07-hybrid-LV3
 python zero/check_matches.py zero/results/az07.json zero/results/az07-beam-LV3-751409.json zero/results/az07-beam-LV3-846271.json
 python zero/check_matches.py zero/results/az07.json zero/results/az07-hybrid-G14-browser-846271.json
 ```
+
+## 第八、九轮的训练与中盘续弈
+
+AZ08 和 AZ09 保持相同的胜负、平局及未决奖励。每步自战从 64 次模拟提高到 96 次，训练上限 120 回合，学习率 0.00012。各拟合四个 epoch，按本轮验证损失保存最佳权重和对应的 AdamW 状态。正式逐步评测仍为每步 64 次模拟，12 组开局交换先后手，种子 751409、每局 180 回合。
+
+- [AZ08](results/az08.json) 从标准开局自战 512 局，511 局正常结算，得到 72,376 个训练位置。验证集中无未决局。
+- [AZ09](results/az09.json) 从标准开局开始 192 局，另从旧版自战中的 192 个不同位置开始。只有后者使用预先给定的棋谱片段。旧版训练数据来自 runs/self13 和 runs/self14，每局从历史长度的 40% 到 85% 之间抽取一个完整回合边界。AZ09 不读取旧局的胜负和后续走法作为监督目标。评测棋谱不参与抽样。
+- 续弈保留墙体、棋子和行动方，重新给 120 回合预算。192 局全部完成，贡献 9,375 个位置。标准开局 187 局完成，5 局未决。合计 39,756 个位置。完整记录含 98,865 步历史动作，经验库只含重新搜索的部分。旧版棋谱中的部分位置曾参与初始策略预训练，续弈验证指标不能视为完全未见过这些棋盘的测试。
+
+从项目根目录运行。下载相应预发行包的 model.pt、optimizer.pt、samples.npz 等文件后，按轮次放入 runs-zero 下的对应目录。AZ09 的 starts.json 已随训练包提供，可直接保存为 runs-zero/starts09.json。只有在本地存在旧训练记录且需要重新生成时，才需执行 `python zero/curriculum.py runs-zero/starts09.json`。
+
+```powershell
+python zero/iterate.py 8 --games 512 --sims 96 --limit 120 --epochs 4 --lr .00012 --eval-sims 64 --pairs 12 --eval-limit 180 --eval-seed 751409 --lv3
+python zero/iterate.py 9 --games 384 --sims 96 --limit 120 --epochs 4 --lr .00012 --eval-sims 64 --pairs 12 --eval-limit 180 --eval-seed 751409 --lv3 --starts runs-zero/starts09.json
+python zero/audit.py runs-zero/az08 runs-zero/az09
+python zero/holdout.py runs-zero/az09 runs-zero/az07/model.pt runs-zero/az08/model.pt runs-zero/az09/model.pt
+```
+
+`zero/holdout.py` 以每局相同权重计算策略交叉熵和期望奖励均方误差，区分标准开局与中盘续弈。期望奖励包含平局和未决成本，与训练日志中的条件胜负损失定义不同。该验证集参与过 AZ09 的检查点选择。
+
+### 固定开局复测
+
+逐步 PUCT 评测的开局种子为 751409。各行按胜、负、平、未决排列。上一轮权重使用与本轮相同的搜索程序。
+
+| 版本 | 原版 LV3 | G14-browser | 上一轮权重 |
+| --- | --- | --- | --- |
+| [AZ08](results/az08.json) | 12 / 7 / 5 / 0 | 0 / 8 / 3 / 13 | 1 / 1 / 1 / 21 |
+| [AZ09](results/az09.json) | 11 / 11 / 2 / 0 | 1 / 5 / 7 / 11 | 2 / 2 / 1 / 19 |
+
+混合模式统一使用种子 846271，束搜索预算 96，LV3 共 24 局，G14-browser 各 12 局。两种回合上限分别从头运行。模型会读取剩余回合数，改变上限也可能改变开局选择。不能把长局测试当成短局未决部分的续弈。未决仍按 −1.5 计算训练收益。
+
+| 版本 | 原版 LV3，180 回合 | G14-browser，180 回合 | G14-browser，360 回合 |
+| --- | --- | --- | --- |
+| AZ07 | [24 / 0 / 0 / 0](results/az07-hybrid-LV3-846271.json) | [2 / 4 / 0 / 6](results/az07-hybrid-G14-browser-846271.json) | [2 / 6 / 0 / 4](results/az07-hybrid-G14-browser-long.json) |
+| AZ08 | [22 / 2 / 0 / 0](results/az08-hybrid-LV3-846271.json) | [1 / 0 / 0 / 11](results/az08-hybrid-G14-browser-846271.json) | [2 / 8 / 1 / 1](results/az08-hybrid-G14-browser-long.json) |
+| AZ09 | [24 / 0 / 0 / 0](results/az09-hybrid-LV3-846271.json) | [0 / 1 / 0 / 11](results/az09-hybrid-G14-browser-846271.json) | [4 / 2 / 0 / 6](results/az09-hybrid-G14-browser-long.json) |
+
+[同批验证位置](results/az09-holdout.json)含 18 局标准开局和 20 局中盘续弈。中盘续弈的策略交叉熵从 AZ08 的 1.937 降至 AZ09 的 1.863，期望奖励均方误差从 1.191 升至 1.235。样本较少，训练后对走法和收益的预测变化方向不同。AZ09 的 360 回合测试中 4 个胜局全部来自后手，尚不能判断整体优于 G14。

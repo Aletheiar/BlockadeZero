@@ -64,10 +64,11 @@ def run(args):
     parent_hash = sha(args.parent or out/'initial.pt')
     params = dict(games=args.games, sims=args.sims, seed=args.seed, limit=args.limit)
     if not (out/'samples.npz').exists():
-        generate(parent, out, parent_hash, **params)
+        generate(parent, out, parent_hash, **params, starts=args.starts)
     info = json.loads((out/'selfplay.json').read_text())
     if (any(info[k] != v for k, v in params.items()) or info['parent'] != parent_hash
-            or info.get('penalty') != PENALTY or info.get('draw_cost') != DRAW_COST):
+            or info.get('penalty') != PENALTY or info.get('draw_cost') != DRAW_COST
+            or info.get('starts_sha256') != (sha(args.starts) if args.starts else None)):
         raise ValueError('self-play configuration mismatch')
     checked = verify(json.loads((out/'games.json').read_text()), info['areas'])
     print(checked, flush=True)
@@ -97,6 +98,7 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser()
     p.add_argument('out', type=Path)
     p.add_argument('--parent', type=Path)
+    p.add_argument('--starts', type=Path, help='JSON array of self-play opening prefixes')
     p.add_argument('--optimizer', type=Path)
     p.add_argument('--replay', type=Path, nargs='*', default=[])
     p.add_argument('--sims', type=int, default=32)

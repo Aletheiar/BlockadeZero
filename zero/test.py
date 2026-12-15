@@ -6,7 +6,7 @@ import torch
 
 from arena import JS, verify, rank_turns
 from core import advance, encode, network, start, transform
-from search import Predictor, search, previous_cells, selfplay
+from search import Predictor, search, previous_cells, selfplay, initial_boards
 
 
 def rules():
@@ -193,6 +193,28 @@ def locked_draws():
     assert ids[0, 12] == 227 and np.isclose(sums[0, 12], -.1)
 
 
+def curriculum(model):
+    prefixes = [[1, 675], [15, 30, 45, 60, 75, 209, 675]]
+    start_states = initial_boards(prefixes + [[], []])
+    assert start_states[:, 227].tolist() == [1, 0, 0, 0]
+    assert start_states[0, 225] == 1 and start_states[1, 226] == 209
+    for invalid in ([[1]], [[225, 226]]):
+        try:
+            initial_boards(invalid)
+        except ValueError:
+            continue
+        raise AssertionError('accepted a partial turn or a terminal board')
+    data, info, games = selfplay(model, 4, 2, 352, 3, prefixes)
+    states, _, _, groups, left = data
+    assert np.array_equal(states[:4], start_states)
+    assert (left[:4] == 3).all()
+    assert info['prefix_lengths'] == [2, 7, 0, 0]
+    assert info['resumed_samples'] == np.count_nonzero(groups < 2)
+    assert len(states) + 9 == sum(map(len, games))
+    assert games[0][:2] == prefixes[0] and games[1][:7] == prefixes[1]
+    verify(games, info['areas'])
+
+
 def turn_ranking():
     def options():
         return [[dict(path=[1], score=1.), dict(path=[15], score=0.)],
@@ -222,6 +244,7 @@ if __name__ == '__main__':
     locked_draws()
     turn_ranking()
     model = network('cpu')
+    curriculum(model)
     (states, _, z, groups, left), info, moves = selfplay(model, 8, 2, 349, 2)
     assert info['capped_samples'] > 0
     for i, area in enumerate(info['areas']):

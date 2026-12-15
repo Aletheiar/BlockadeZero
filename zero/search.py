@@ -94,11 +94,29 @@ def search(b, predictor, sims, rng=None, cpuct=1.6, previous=None, remaining=Non
     return ids, visits / sims, sums
 
 
-def selfplay(model, games, sims, seed, limit):
+def initial_boards(prefixes):
+    """Replay complete turns, keeping the correct player and a fresh AP budget."""
+    b = start(len(prefixes))
+    for k in range(max(map(len, prefixes), default=0)):
+        idx = np.array([i for i, path in enumerate(prefixes) if k < len(path)])
+        subset = b[idx]
+        advance(subset, [prefixes[i][k] for i in idx])
+        b[idx] = subset
+    if b[:, 229].any() or (b[:, 228] != 5).any():
+        raise ValueError('starting position must be live and at a turn boundary')
+    return b
+
+
+def selfplay(model, games, sims, seed, limit, prefixes=None):
     rng = np.random.default_rng(seed)
     predictor = Predictor(model)
-    b = start(games)
-    records = [[] for _ in b]
+    records = [[] for _ in range(games)]
+    if prefixes:
+        if len(prefixes) > games:
+            raise ValueError('more starting positions than requested games')
+        records[:len(prefixes)] = [list(path) for path in prefixes]
+    prefix_lengths = list(map(len, records))
+    b = initial_boards(records)
     side_ids = np.arange(games)
     turns = np.zeros(games, np.int32)
     areas = np.zeros((games, 2), np.int32)
@@ -135,5 +153,9 @@ def selfplay(model, games, sims, seed, limit):
                 capped_samples=int((~finished).sum()), draw_samples=int((finished & (z == 0)).sum()),
                 seconds=time.monotonic()-t, sims=sims, seed=seed,
                 limit=limit, temperature=1, areas=areas.tolist())
+    if prefixes:
+        info.update(prefix_lengths=prefix_lengths, prefix_actions=sum(prefix_lengths),
+                    resumed_games=sum(k > 0 for k in prefix_lengths),
+                    resumed_samples=int(np.count_nonzero(np.array(prefix_lengths)[groups])))
     z = np.where(finished, np.where(z == 0, -DRAW_COST, z), -PENALTY).astype(np.float32)
     return (b, pi, z, groups, remaining), info, records
