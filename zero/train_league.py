@@ -36,7 +36,8 @@ def train(n, workers):
     parent = CACHE/f'az{n-1:02d}'
     history = CACHE/f'az{n-2:02d}'
     torch.manual_seed(seed)
-    batches = generate(out/'league',parent/'model.pt',history/'model.pt',seed,workers)
+    extended = n >= 11
+    batches = generate(out/'league',parent/'model.pt',history/'model.pt',seed,workers,extended)
     info = prepare(out, batches, parent/'model.pt', 96, seed)
     checked = verify(json.loads((out/'games.json').read_text()), info['areas'])
     start = time.monotonic()
@@ -56,7 +57,9 @@ def train(n, workers):
     training, moments = fit(model, data, 4, 512, .00012, seed, opt, fresh_games=info['games'],
                             validation=val+offset, hybrid_start=anchor_games)
     fresh = tuple(a[-info['samples']:] for a in data)
-    training['calibration'] = calibrate(model, fresh, val+offset)
+    lv3_groups = np.flatnonzero(np.array(info['sources']) == 'lv3')+offset if extended else None
+    training['calibration'] = calibrate(model, fresh, val+offset, lv3_groups)
+    training['extended_search'] = extended
     print('calibration',training['calibration'],flush=True)
     torch.save(model.state_dict(),out/'model.pt')
     torch.save(moments,out/'optimizer.pt')
@@ -64,12 +67,15 @@ def train(n, workers):
                   torch=str(torch.__version__),selfplay=info,verified=checked,training=training,
                   replay=[sha(p) for p in paths],lr=.00012,batch=512,optimizer=sha(parent/'optimizer.pt'))
     for name, opponent in [('G14','G14-browser'),('LV3','LV3')]:
-        match = arena(model,24,0,2840232,180,baseline=opponent,mode='hybrid',workers_count=workers)
+        match = arena(model,24,0,2840232,180,baseline=opponent,mode='hybrid',
+                      workers_count=workers,extended=extended)
         match['risk_by_clock'] = score_clocks(match, old, model)
         result[name] = match
         print(name, match['risk_by_clock'], flush=True)
     result['seconds'] = info['seconds']+time.monotonic()-start
-    (out/'result.json').write_text(json.dumps(result, indent=2)+'\n')
+    tmp = out/'result.tmp'
+    tmp.write_text(json.dumps(result, indent=2)+'\n')
+    tmp.replace(out/'result.json')
     return out
 
 

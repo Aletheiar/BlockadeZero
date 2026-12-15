@@ -218,3 +218,17 @@ python zero/audit.py runs-zero/az10
 [AZ10 主评测](results/az10.json)使用种子 2840232。每个对手各 24 局，G14 为 2 胜 9 负 13 未决，LV3 为 23 胜 1 负。在 G14 剩 60 回合的 17 个局面上，AZ09 和 AZ10 的 Brier 分数分别为 0.619 和 0.183。对 LV3 剩 120 回合时，AZ10 预测均值 71.2%，18 局实际均已在上限前结束。这一轮同时高估了对弱对手的未决概率。
 
 补充种子 846271 的 [G14 棋谱](results/az10-hybrid-G14-browser-846271.json)为 0 胜 1 负 11 未决，[LV3 棋谱](results/az10-hybrid-LV3-846271.json)为 24 胜。两批合计对 G14 为 2 胜 10 负 24 未决，对 LV3 为 47 胜 1 负，均含重复开局。
+
+### AZ11 的中后盘搜索与对手信息
+
+从第十一轮开始，训练和正式评测会对当前模型启用加深搜索。剩余 5 至 120 回合时，沿原有三回合搜索选择的应对路线再模拟对方和自己各一回合，扩展部分束宽为 3，得分权重为 28%。这只检查有限的候选路线。回合即将耗尽时，已找到的直接胜局优先，其次优先能立即结算的平局。G14 对手不启用上述选项，固定权重哈希也由独立回放程序检查。
+
+未决概率校准增加一个由训练棋局学习的 LV3 偏置项。仅明确指定原版 LV3 时使用该项，未指定的对手按通用模型处理。校准器不读取评测结果。每轮训练用 6 局 LV3，其中 1 局留给验证，样本量较少。模型训练与评测使用相同的整回合选招程序，参数更新仍以逐步 PUCT 重新搜索的分布为主。
+
+```powershell
+python zero/train_league.py 11 --workers 8 --publish
+python zero/arena.py runs-zero/az11/model.pt runs-zero/az11-check.json --mode hybrid --extended --opponent G14 --games 12 --seed 451202 --limit 180
+python zero/calibration.py runs-zero/az09/model.pt runs-zero/az11/model.pt runs-zero/az11-check.json
+```
+
+复测 AZ10 及更早版本时省略 --extended。额外开局种子 451202 在 AZ11 拟合前选定，包含标准开局和 5 组双方起点与 751409、846271、2840232、351003 各前 11 个随机开局均不同的棋局。每组交换先后手。这里的重复检查只看随机开局结束时的两枚棋子位置。

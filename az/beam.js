@@ -147,7 +147,22 @@ function makePlanner(game, weights, random, helpers) {
     return list;
   }
 
-  function plan(s,t,{history=[],sims=96,noise=false,temperature=0,remaining=5,returnOptions=false}={}) {
+  // Extend the principal line two turns beyond our first follow-up. Only
+  // requested by the league planner, never by the frozen browser opponent.
+  function extend(s,t) {
+    const u=1-t;
+    if(capture(s,u)||cuts(s,u)?.score>0||mixed?.(s,u)) return -120;
+    const reply=beam(s,u,3);
+    if(reply[0]?.win) return -120;
+    const r=rank(s,u,reply.slice(0,5)).find(z=>!capture(z.s,t));
+    if(!r) return 0;
+    if(cuts(r.s,t)?.score>0||mixed?.(r.s,t)) return 120;
+    const follow=beam(r.s,t,3);
+    if(follow[0]?.win) return 120;
+    const next=rank(r.s,t,follow.slice(0,5)).find(z=>!capture(z.s,u));
+    return next ? (next.eval-r.eval)/2 : -100;
+  }
+  function plan(s,t,{history=[],sims=96,noise=false,temperature=0,remaining=5,returnOptions=false,deep=false,last=false}={}) {
     if(!Number.isInteger(remaining)||remaining<0||remaining>5) throw Error('Invalid action budget');
     if(!remaining||s.end) return {path:[]};
     const u=1-t;
@@ -159,6 +174,7 @@ function makePlanner(game, weights, random, helpers) {
       const win=mixed(s,t,remaining);
       if(win) return {path:win};
     }
+    if(last && forced) return {path:forced.path};
     const list=beam(s,t,K.width??22,history,remaining);
     if(list[0]?.win) return {path:list[0].path};
     const top=rank(s,t,list.slice(0,K.pool??36));
@@ -187,10 +203,15 @@ function makePlanner(game, weights, random, helpers) {
         if(follow[0]?.win) continue;
         const response=rank(r.s,t,follow.slice(0,6)).find(p=>!capture(p.s,u));
         const v=response?.eval??-100;
-        worst=Math.min(worst,(K.future??0.55)*v-(1-(K.future??0.55))*r.eval);
+        const estimate=(K.future??0.55)*v-(1-(K.future??0.55))*r.eval;
+        if(deep && estimate<worst) z.continuation=response?.s;
+        worst=Math.min(worst,estimate);
         if(++checked>=(K.check??1)) break;
       }
       z.final=(K.mix??0.42)*z.eval+(1-(K.mix??0.42))*worst;
+    }
+    if(deep) for(const z of options) if(z.continuation) {
+      z.final=.72*z.final+.28*extend(z.continuation,t);
     }
     options.sort((a,b)=>b.final-a.final);
     if(forced && options[0].final<-40) return {path:forced.path};

@@ -74,6 +74,17 @@ def audit(path):
     clocks = np.full(len(games), selfplay['limit'])
     if league:
         clocks -= np.array([count_turns(p) for p in prefixes])
+        frozen = Path(__file__).resolve().parents[1]/'models/G14.json'
+        assert hashlib.sha256(frozen.read_bytes()).hexdigest() == selfplay['frozen']
+        assert np.all(clocks[np.array(selfplay['sources']) != 'stalled'] == 178)
+        for name, row in selfplay['league'].items():
+            idx = np.flatnonzero(np.array(selfplay['sources']) == name)
+            assert len(idx) == row['games']
+            a = areas[idx]
+            diff = (a[:,0]-a[:,1])*(1-2*(np.arange(len(a))%2))
+            assert (diff > 0).sum() == row['wins'] and (diff < 0).sum() == row['losses']
+            assert (a[:,0] == 0).sum() == row['capped']
+            assert ((diff == 0) & (a[:,0] > 0)).sum() == row['draws']
         families = np.array(selfplay['families'])
         training = result['training']
         valid = np.isin(np.arange(len(games)), np.array(training['validation_games']) -
@@ -111,7 +122,13 @@ def audit(path):
         state[active] = before
         chosen = pi[sl][np.arange(len(selection)), indices[done]]
         if league:
-            assert (chosen[z[sl] == 1] >= .25).all()
+            won = z[sl] == 1
+            assert (chosen[won] >= .25).all()
+            visits = pi[sl].copy()
+            visits[won, indices[done][won]] -= .25
+            visits[won] /= .75
+            visits *= selfplay['sims']
+            assert np.allclose(visits, visits.round(), atol=1e-5)
         else:
             assert (chosen > 0).all()
         offset += len(selection)

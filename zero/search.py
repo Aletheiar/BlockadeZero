@@ -11,7 +11,8 @@ native.begin_search.restype = ct.c_void_p
 
 
 class Predictor:
-    def __init__(self, model, hybrid=False):
+    def __init__(self, model, hybrid=False, lv3=False):
+        self.lv3 = lv3
         self.hybrid = hybrid and not torch.equal(model.hybrid_risk, model.hybrid_risk.new_tensor(IDENTITY_RISK))
         self.device = next(model.parameters()).device
         self.model = copy.deepcopy(model).eval()
@@ -28,7 +29,7 @@ class Predictor:
     def forward(self, x, left):
         p, v, logit, draw_logit = self.model(x, left)
         if self.hybrid:
-            logit = hybrid_logit(self.model, x, left, logit)
+            logit = hybrid_logit(self.model, x, left, logit, self.lv3)
         risk = logit.float().sigmoid()
         draw = (1-risk)*draw_logit.float().sigmoid()
         signed = (1-risk-draw)*v

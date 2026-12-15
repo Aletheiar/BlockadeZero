@@ -91,6 +91,7 @@ class Network(nn.Module):
         # An identity map on older checkpoints. The deployment calibrator is
         # fitted separately on full-turn games, not on exploratory PUCT labels.
         self.register_buffer('hybrid_risk', torch.tensor(IDENTITY_RISK))
+        self.register_buffer('lv3_offset', torch.zeros(()))
 
     def forward(self, x, left):
         x = x.permute(0, 3, 1, 2).to(self.body[0].weight.dtype) / 255.
@@ -106,6 +107,7 @@ class Network(nn.Module):
 def restore(model, path):
     state = torch.load(path, weights_only=True, map_location='cpu')
     state.setdefault('hybrid_risk', torch.tensor(IDENTITY_RISK))
+    state.setdefault('lv3_offset', torch.zeros(()))
     for head in ('timeout.', 'draw.'):
         if not any(k.startswith(head) for k in state):
             state.update({k:v for k,v in model.state_dict().items() if k.startswith(head)})
@@ -122,8 +124,9 @@ def risk_features(x, left, logit):
                         (walls-120)/60, (both-50)/40, separation, torch.log(r)/5), 1)
 
 
-def hybrid_logit(model, x, left, logit):
-    return (risk_features(x, left, logit)*model.hybrid_risk.float()).sum(1)
+def hybrid_logit(model, x, left, logit, lv3=False):
+    score = (risk_features(x, left, logit)*model.hybrid_risk.float()).sum(1)
+    return score + model.lv3_offset.float() if lv3 else score
 
 
 def network(device):

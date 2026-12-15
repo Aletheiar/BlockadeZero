@@ -43,7 +43,7 @@ if(process.argv[2]==='verify') {
   const bots = new Map();
   const planners = new Map();
   require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
-    const {id,seed,moves,plans}=JSON.parse(line);
+    const {id,seed,moves,plans,deep,last}=JSON.parse(line);
     const {s,t,ap,history}=replay(moves);
     assert(!s.end && ap===5);
     if(plans) {
@@ -51,7 +51,7 @@ if(process.argv[2]==='verify') {
       // two legacy neural networks completely disabled.
       if(!planners.has(id)) planners.set(id,create(require('../az/rules'),
         {planner:'beam',policy:[],value:[],config:{...model.config,pScale:0,vScale:0}},rng(seed+12345)));
-      const result=planners.get(id).search(s,t,{history,sims:96,returnOptions:true});
+      const result=planners.get(id).search(s,t,{history,sims:96,returnOptions:true,deep,last});
       console.log(JSON.stringify(result.options || [{path:result.path,score:0}]));
       return;
     }

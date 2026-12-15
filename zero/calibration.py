@@ -25,10 +25,13 @@ def metrics(y, p):
                 brier=float((p-y).square().mean()))
 
 
-def calibrate(model, data, holdout):
+def calibrate(model, data, holdout, lv3_groups=None):
     b, _, z, groups, left = data
     use = b[:,228] == 5
     x = features(model, b[use], left[use])
+    if lv3_groups is not None:
+        indicator = torch.as_tensor(np.isin(groups[use], lv3_groups), device=x.device)
+        x = torch.cat((x, indicator.float()[:,None]), 1)
     y = torch.as_tensor(z[use] < -1, device=x.device, dtype=torch.float32)
     test = torch.as_tensor(np.isin(groups[use], holdout), device=x.device)
     # Fit on training games only. Standardize before ridge regularization.
@@ -53,7 +56,10 @@ def calibrate(model, data, holdout):
         coef[0] -= mean@coef
         if not torch.isfinite(coef).all():
             raise FloatingPointError('invalid calibration')
-        model.hybrid_risk.copy_(coef)
+        model.hybrid_risk.copy_(coef[:7])
+        model.lv3_offset.fill_(0)
+        if lv3_groups is not None:
+            model.lv3_offset.copy_(coef[7])
         return dict(train_turns=len(train), weights=coef.tolist(),
                     raw=metrics(y[test],x[test,1].sigmoid()),
                     calibrated=metrics(y[test],(x[test]@coef).sigmoid()))
@@ -81,8 +87,34 @@ def score_clocks(match, parent, model):
     out = {}
     for name, net in [('parent',parent), ('current',model)]:
         x = features(net, boards, left)
-        p = (x@net.hybrid_risk).sigmoid()
+        offset = net.lv3_offset if match['opponent'] == 'LV3' else 0
+        p = (x@net.hybrid_risk + offset).sigmoid()
         for clock in sorted(set(left),reverse=True):
             mask = torch.as_tensor(left == clock,device=x.device)
             out.setdefault(str(clock),{})[name] = metrics(y[mask],p[mask])
     return out
+
+
+if __name__ == '__main__':
+    import argparse
+    import json
+    from pathlib import Path
+    from arena import verify
+    from core import network, restore
+
+    parser = argparse.ArgumentParser(description='Rescore saved games without updating weights.')
+    parser.add_argument('parent', type=Path)
+    parser.add_argument('current', type=Path)
+    parser.add_argument('matches', nargs='+', type=Path)
+    args = parser.parse_args()
+    nets = []
+    for path in (args.parent, args.current):
+        net = network('cuda' if torch.cuda.is_available() else 'cpu')
+        restore(net,path)
+        nets.append(net)
+    results = {}
+    for path in args.matches:
+        match = json.loads(path.read_text())
+        verify(match['actions'], match['areas'])
+        results[path.name] = score_clocks(match,*nets)
+    print(json.dumps(results, indent=2))

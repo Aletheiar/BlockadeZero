@@ -58,7 +58,7 @@ def stalled(games, count):
     return [(i, g) for _, i, g in sorted(pool)[:count]]
 
 
-def generate(out, parent, historical, seed, workers=6):
+def generate(out, parent, historical, seed, workers=6, extended=False):
     out.mkdir(parents=True, exist_ok=True)
     print(torch.cuda.get_device_name(), flush=True)
     model = network('cuda')
@@ -79,6 +79,8 @@ def generate(out, parent, historical, seed, workers=6):
             source, prefixes = map(list, zip(*stalled(batches['g14']['actions'], 20)))
         cfg = dict(name=name, parent=sha(parent), historical=sha(historical), frozen=frozen,
                    seed=seed+index*1000, limit=180, prefixes=prefixes, source=source)
+        if extended:
+            cfg['extended'] = True
         file = out/(name+'.json')
         if file.exists():
             data = json.loads(file.read_text())
@@ -88,7 +90,8 @@ def generate(out, parent, historical, seed, workers=6):
             print('generating', name, len(prefixes), flush=True)
             t = time.monotonic()
             data = arena(model, len(prefixes), 0, cfg['seed'], cfg['limit'], other=other,
-                         baseline=opp, mode='hybrid', prefixes=prefixes, workers_count=workers)
+                         baseline=opp, mode='hybrid', prefixes=prefixes, workers_count=workers,
+                         extended=extended)
             data.update(config=cfg, seconds=time.monotonic()-t)
             tmp = file.with_suffix('.tmp')
             tmp.write_text(json.dumps(data))
@@ -173,5 +176,6 @@ if __name__ == '__main__':
     p.add_argument('historical', type=Path)
     p.add_argument('--seed', type=int, required=True)
     p.add_argument('--workers', type=int, default=6)
+    p.add_argument('--extended', action='store_true')
     args = p.parse_args()
-    generate(args.out, args.parent, args.historical, args.seed, args.workers)
+    generate(args.out, args.parent, args.historical, args.seed, args.workers, args.extended)

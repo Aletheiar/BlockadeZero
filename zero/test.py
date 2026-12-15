@@ -263,10 +263,17 @@ def league_checks():
     assert before['weights'] == after['weights'] and before['train_turns'] == 6
     assert np.array_equal(raw, Predictor(model)(x,left))
     assert not np.allclose(raw[:,22], Predictor(model,hybrid=True)(x,left)[:,22])
+    calibrate(model, data, [6,7], lv3_groups=[1,3])
+    assert model.lv3_offset.item() < 0
+    assert np.all(Predictor(model,hybrid=True,lv3=True)(x,left)[:,22] <
+                  Predictor(model,hybrid=True)(x,left)[:,22])
     for other in (None,model):
         match = arena(model,2,0,812,4,other=other,mode='hybrid',prefixes=paths[:2])
         assert match['capped'] == 2
         assert all(count_turns(g) == 4 for g in match['actions'])
+    deep = arena(model,2,0,812,8,mode='hybrid',prefixes=paths[:2],extended=True)
+    assert deep['extended'] and deep['decisions'] > 0
+    verify(deep['actions'], deep['areas'])
 
 
 if __name__ == '__main__':

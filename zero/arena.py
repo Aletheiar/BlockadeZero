@@ -83,7 +83,7 @@ def count_turns(moves):
 
 
 def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', mode='puct',
-          prefixes=None, workers_count=4):
+          prefixes=None, workers_count=4, extended=False):
     if games % 2 or games < 2:
         raise ValueError('arena requires pairs')
     if baseline == 'G14':
@@ -103,7 +103,7 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', m
     turns = np.array([count_turns(g) for g in records])
     if turns.max() >= limit:
         raise ValueError('no turns left for training')
-    first = Predictor(model, hybrid=mode == 'hybrid')
+    first = Predictor(model, hybrid=mode == 'hybrid', lv3=other is None and baseline == 'LV3')
     players = [first, first if other is model else
                Predictor(other, hybrid=mode == 'hybrid') if other is not None else None]
     workers = []
@@ -125,6 +125,9 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', m
                     for i in idx:
                         proc = workers[i % len(workers)]
                         req = dict(id=int(i), seed=seed+int(i)//2, moves=records[i], plans=planning)
+                        if planning and (player == 0 or other is model) and extended:
+                            left = int(limit-turns[i])
+                            req.update(deep=5 <= left <= 120, last=left == 1)
                         print(json.dumps(req), file=proc.stdin, flush=True)
                     replies = [json.loads(workers[i % len(workers)].stdout.readline()) for i in idx]
                     if planning:
@@ -167,7 +170,7 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', m
     print(baseline if other is None else 'parent', counts, flush=True)
     budget = dict(sims=sims) if mode == 'puct' else dict(beam_budget=96, reranked=reranked,
                                                          decisions=decisions)
-    return dict(seed=seed, mode=mode, limit=limit, games=games, **counts, **budget,
+    return dict(seed=seed, mode=mode, limit=limit, games=games, extended=extended, **counts, **budget,
                 opponent=baseline if other is None else 'parent',
                 areas=areas.tolist(), actions=records)
 
@@ -188,13 +191,14 @@ if __name__ == '__main__':
     p.add_argument('--seed', type=int, default=351003)
     p.add_argument('--limit', type=int, default=120)
     p.add_argument('--mode', choices=['puct', 'hybrid', 'beam'], default='puct')
+    p.add_argument('--extended', action='store_true')
     args = p.parse_args()
     if args.output.exists():
         raise FileExistsError(args.output)
     model = network('cuda')
     restore(model, args.model)
     result = arena(model, args.games, args.sims, args.seed, args.limit,
-                   baseline=args.opponent, mode=args.mode)
+                   baseline=args.opponent, mode=args.mode, extended=args.extended)
     result.update(model=hashlib.sha256(args.model.read_bytes()).hexdigest())
     with args.output.open('x') as f:
         json.dump(result, f)
