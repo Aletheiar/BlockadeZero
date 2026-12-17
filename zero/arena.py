@@ -82,12 +82,30 @@ def count_turns(moves):
     return turns
 
 
+def fork_choice(options, rank):
+    """Choose a distinct route only when the three-way comparison is possible."""
+    ordered = sorted(options, key=lambda z: z['score'], reverse=True)
+    unique = {}
+    for z in ordered:
+        # A different construction order with the same landing cell and walls
+        # gives the opponent exactly the same board.
+        steps = [m for m in z['moves'] if m < 225]
+        key = (steps[-1] if steps else None, tuple(sorted(m for m in z['moves'] if 225 <= m < 675)))
+        unique.setdefault(key, z)
+    return list(unique.values())[rank] if len(unique) >= 3 else None
+
+
 def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', mode='puct',
-          prefixes=None, workers_count=4, extended=False):
+          prefixes=None, workers_count=4, extended=False, fork_size=0):
     if games % 2 or games < 2:
         raise ValueError('arena requires pairs')
     if baseline == 'G14':
         baseline = 'G14-browser'
+    if fork_size and (fork_size < 2 or fork_size%2 or games != 2*fork_size or
+                      mode != 'hybrid' or other is not None or baseline != 'G14-browser' or
+                      prefixes is None or prefixes[:fork_size] != prefixes[fork_size:]):
+        raise ValueError('forks require two identical, even batches against G14')
+    fork_at = [None]*games
     reranked = decisions = 0
     if other is None and baseline in ('LV3', 'G14-original'):
         subprocess.run(['node', '-e', "if(!require('./az/game').engine.playLevel) "
@@ -124,7 +142,8 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', m
                     planning = predictor is not None
                     for i in idx:
                         proc = workers[i % len(workers)]
-                        req = dict(id=int(i), seed=seed+int(i)//2, moves=records[i], plans=planning)
+                        slot = int(i) % (fork_size or games)
+                        req = dict(id=int(i), seed=seed+slot//2, moves=records[i], plans=planning)
                         if planning and (player == 0 or other is model) and extended:
                             left = int(limit-turns[i])
                             req.update(deep=5 <= left <= 120, last=left == 1)
@@ -133,6 +152,14 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', m
                     if planning:
                         choices = rank_turns(predictor, boards[idx], replies, limit-turns[idx],
                                              neural=mode == 'hybrid')
+                        if fork_size:
+                            for j, i in enumerate(idx):
+                                if fork_at[i] is not None:
+                                    continue
+                                alt = fork_choice(replies[j], 1+int(i)//fork_size)
+                                if alt is not None:
+                                    choices[j] = alt
+                                    fork_at[i] = len(records[i])
                         decisions += len(choices)
                         reranked += sum(c is not group[0] for c, group in zip(choices, replies))
                         replies = [c['moves'] for c in choices]
@@ -170,6 +197,8 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', m
     print(baseline if other is None else 'parent', counts, flush=True)
     budget = dict(sims=sims) if mode == 'puct' else dict(beam_budget=96, reranked=reranked,
                                                          decisions=decisions)
+    if fork_size:
+        budget.update(fork_at=fork_at)
     return dict(seed=seed, mode=mode, limit=limit, games=games, extended=extended, **counts, **budget,
                 opponent=baseline if other is None else 'parent',
                 areas=areas.tolist(), actions=records)

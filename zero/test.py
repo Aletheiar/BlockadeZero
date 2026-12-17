@@ -4,9 +4,9 @@ import subprocess
 import numpy as np
 import torch
 
-from arena import JS, arena, count_turns, verify, rank_turns
+from arena import JS, arena, count_turns, verify, rank_turns, fork_choice
 from calibration import calibrate
-from league import openings, stalled
+from league import openings, stalled, compare_forks, focus_indices
 from core import advance, encode, network, start, transform
 from search import Predictor, search, previous_cells, selfplay, initial_boards
 
@@ -274,6 +274,21 @@ def league_checks():
     deep = arena(model,2,0,812,8,mode='hybrid',prefixes=paths[:2],extended=True)
     assert deep['extended'] and deep['decisions'] > 0
     verify(deep['actions'], deep['areas'])
+    candidates = [dict(moves=path, score=9-i) for i,path in enumerate(
+        [[225,226,675],[226,225,675],[1,675],[15,675]])]
+    assert fork_choice(candidates,1) is candidates[2]
+    assert fork_choice(candidates[:3],1) is None
+    base = arena(model,2,0,812,8,mode='hybrid',prefixes=paths[:2],extended=True)
+    alt = arena(model,4,0,812,8,mode='hybrid',prefixes=paths[:2]*2,extended=True,fork_size=2)
+    rows = compare_forks(base['actions']+alt['actions'],paths[:2]*3,base['areas']+alt['areas'],
+                         ['stalled']*2+['forks']*4,alt['fork_at'])
+    assert len(rows) == 2
+    info = dict(fork_comparisons=rows, prefix_lengths=[10]*6)
+    groups = np.tile(np.arange(6),30)
+    assert not len(focus_indices(info,groups))
+    rows[1]['outcomes'][1] = 'win'
+    focus = focus_indices(info,groups)
+    assert len(focus) == len(rows[1]['moves'][1]) and (groups[focus] == 3).all()
 
 
 if __name__ == '__main__':

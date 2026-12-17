@@ -58,7 +58,7 @@ def stalled(games, count):
     return [(i, g) for _, i, g in sorted(pool)[:count]]
 
 
-def generate(out, parent, historical, seed, workers=6, extended=False):
+def generate(out, parent, historical, seed, workers=6, extended=False, branches=False):
     out.mkdir(parents=True, exist_ok=True)
     print(torch.cuda.get_device_name(), flush=True)
     model = network('cuda')
@@ -68,17 +68,26 @@ def generate(out, parent, historical, seed, workers=6, extended=False):
     starts = openings(80, seed)
     frozen = sha(ROOT/'models/G14.json')
     batches = {}
-    for index, (name, opp, other, prefixes) in enumerate([
+    schedule = [
             ('g14', 'G14-browser', None, starts[:30]),
             ('self', 'G14-browser', model, starts[30:70]),
             ('lv3', 'LV3', None, starts[70:76]),
             ('historical', 'G14-browser', old, starts[76:]),
-            ('stalled', 'G14-browser', None, None)]):
+            ('stalled', 'G14-browser', None, None)]
+    if branches:
+        schedule.append(('forks', 'G14-browser', None, None))
+    for index, (name, opp, other, prefixes) in enumerate(schedule):
         source = []
+        fork_size = 0
         if prefixes is None:
             source, prefixes = map(list, zip(*stalled(batches['g14']['actions'], 20)))
+            if name == 'forks':
+                fork_size = len(prefixes)
+                source, prefixes = source*2, prefixes*2
         cfg = dict(name=name, parent=sha(parent), historical=sha(historical), frozen=frozen,
                    seed=seed+index*1000, limit=180, prefixes=prefixes, source=source)
+        if fork_size:
+            cfg.update(seed=batches['stalled']['seed'], fork_size=fork_size)
         if extended:
             cfg['extended'] = True
         file = out/(name+'.json')
@@ -91,7 +100,7 @@ def generate(out, parent, historical, seed, workers=6, extended=False):
             t = time.monotonic()
             data = arena(model, len(prefixes), 0, cfg['seed'], cfg['limit'], other=other,
                          baseline=opp, mode='hybrid', prefixes=prefixes, workers_count=workers,
-                         extended=extended)
+                         extended=extended, fork_size=fork_size)
             data.update(config=cfg, seconds=time.monotonic()-t)
             tmp = file.with_suffix('.tmp')
             tmp.write_text(json.dumps(data))
@@ -100,6 +109,52 @@ def generate(out, parent, historical, seed, workers=6, extended=False):
         batches[name] = data
         print(name, round(data['seconds'], 1), 'seconds', flush=True)
     return batches
+
+
+def compare_forks(games, starts, areas, sources, fork_at):
+    """Check the common prefix, then identify turns that won against weaker alternatives."""
+    base = [i for i,s in enumerate(sources) if s == 'stalled']
+    forks = [i for i,s in enumerate(sources) if s == 'forks']
+    n = len(base)
+    assert n and len(forks) == len(fork_at) == 2*n
+    rows = []
+    for j, i in enumerate(base):
+        line = [i, forks[j], forks[j+n]]
+        at = fork_at[j]
+        assert at == fork_at[j+n]
+        if at is None:
+            assert all(games[k] == games[i] for k in line)
+            continue
+        assert at >= len(starts[i]) and count_turns(games[i][:at])%2 == j%2
+        results, paths, boards = [], [], set()
+        for k in line:
+            assert starts[k] == starts[i] and games[k][:at] == games[i][:at]
+            path = games[k][at:at+5]
+            if 675 in path:
+                path = path[:path.index(675)+1]
+            paths.append(path)
+            b = start(1)
+            for m in games[k][:at+len(path)]:
+                advance(b, [m])
+            boards.add(b.tobytes())
+            a, b = areas[k][j%2], areas[k][1-j%2]
+            results.append('capped' if not a else 'win' if a>b else 'loss' if a<b else 'draw')
+        assert len(boards) == 3
+        rows.append(dict(games=line, offset=at, moves=paths, outcomes=results))
+    return rows
+
+
+def focus_indices(info, groups):
+    """Indices in the fresh sample window, excluding the prefix and all subsequent turns."""
+    selected = []
+    for row in info['fork_comparisons']:
+        if len(set(row['outcomes'])) < 2:
+            continue
+        for g, path, outcome in zip(row['games'], row['moves'], row['outcomes']):
+            if outcome == 'win':
+                start_at = row['offset']-info['prefix_lengths'][g]
+                selected.extend(np.flatnonzero(groups == g)[start_at:start_at+len(path)])
+    return np.array(selected, dtype=int)
 
 
 def prepare(out, batches, parent, sims, seed):
@@ -154,9 +209,7 @@ def prepare(out, batches, parent, sims, seed):
         if lo % 10240 == 0:
             print('positions', lo, round(time.monotonic()-t,1), flush=True)
     # Distil successful full turns alongside the visit distribution.
-    pi[z == 1] *= .75
-    pi[z == 1, actual[z == 1]] += .25
-    np.savez_compressed(out/'samples.npz', b=b, pi=pi, z=z, groups=groups, remaining=remaining)
+    mix = np.where(z == 1, .25, 0).astype(np.float32)
     info = dict(games=n, areas=areas, completed=int((a[:,0]>0).sum()), samples=len(b), actions=len(b),
                 sims=sims, penalty=PENALTY, draw_cost=DRAW_COST, limit=180, seed=seed,
                 parent=sha(parent), historical=cfg['historical'], frozen=cfg['frozen'],
@@ -165,6 +218,16 @@ def prepare(out, batches, parent, sims, seed):
                 capped_samples=int((z < -1).sum()), draw_samples=int((z == -DRAW_COST).sum()),
                 sources=sources, families=families, league=summaries,
                 reanalysis_seconds=time.monotonic()-t, seconds=sum(r['seconds'] for r in batches.values())+time.monotonic()-t)
+    if 'forks' in batches:
+        info['fork_at'] = batches['forks']['fork_at']
+        info['fork_comparisons'] = compare_forks(games, starts, areas, sources, info['fork_at'])
+        focus = focus_indices(info, groups)
+        assert (z[focus] == 1).all()
+        mix[focus] = .75
+        print('distinct forks', len(info['fork_comparisons']), 'winning actions', len(focus), flush=True)
+    pi *= 1-mix[:,None]
+    pi[np.arange(len(b)), actual] += mix
+    np.savez_compressed(out/'samples.npz', b=b, pi=pi, z=z, groups=groups, remaining=remaining)
     (out/'selfplay.json').write_text(json.dumps(info,indent=2)+'\n')
     return info
 
@@ -177,5 +240,6 @@ if __name__ == '__main__':
     p.add_argument('--seed', type=int, required=True)
     p.add_argument('--workers', type=int, default=6)
     p.add_argument('--extended', action='store_true')
+    p.add_argument('--branches', action='store_true')
     args = p.parse_args()
-    generate(args.out, args.parent, args.historical, args.seed, args.workers, args.extended)
+    generate(args.out, args.parent, args.historical, args.seed, args.workers, args.extended, args.branches)

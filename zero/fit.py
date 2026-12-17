@@ -39,7 +39,7 @@ def demonstrations(paths):
 
 
 def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False, fresh_games=None,
-        validation=None, hybrid_start=None):
+        validation=None, hybrid_start=None, focus=None):
     device = next(model.parameters()).device
     b, pi, z, groups, remaining = data
     x, ids = encode(b)
@@ -63,6 +63,11 @@ def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False,
         if not len(holdout) or not np.isin(holdout, eligible).all():
             raise ValueError('invalid validation games')
     valid = np.isin(groups, holdout)
+    policy_weight = None
+    if focus is not None:
+        focus = focus[~valid[focus]]
+        policy_weight = torch.ones(len(groups), device=device)
+        policy_weight[torch.as_tensor(focus, device=device)] = 16.
     # PUCT risk labels come from PUCT games. Hybrid risk is calibrated
     # separately at turn boundaries, where it is used for reranking.
     puct = torch.as_tensor(groups < hybrid_start, device=device) if hybrid_start is not None else None
@@ -90,7 +95,10 @@ def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False,
         if puct is not None:
             risk_loss = risk_loss * puct[idx]
         draw_loss = fn.binary_cross_entropy_with_logits(draw.float(), drawn.float(), reduction='none')
-        return -(p*logp).sum(1).mean(), outcome, risk_loss.mean(), (draw_loss * ~capped).mean()
+        ce = -(p*logp).sum(1)
+        if policy_weight is not None:
+            ce = ce*policy_weight[idx]
+        return ce.mean(), outcome, risk_loss.mean(), (draw_loss * ~capped).mean()
 
     @torch.no_grad()
     def evaluate():
@@ -103,6 +111,8 @@ def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False,
     t = time.monotonic()
     info = dict(games=len(games), train=len(train), validation=len(test), before=evaluate(), epochs=[],
                 validation_games=holdout.tolist(), validation_capped_samples=int((z[test] < -1).sum()))
+    if focus is not None:
+        info.update(focus_actions=len(focus), focus_weight=16)
     print('training', info, flush=True)
     best = float('inf')
     for epoch in range(epochs):

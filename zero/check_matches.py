@@ -51,6 +51,7 @@ def check(path, result, positions):
         assert data[key] == counts[key]
     print(path.name, dict(counts), 'new openings', dict(fresh),
           'first / second', *map(dict, by_side))
+    return counts, fresh
 
 
 if __name__ == '__main__':

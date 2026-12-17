@@ -53,6 +53,7 @@ def audit(path):
     assert np.allclose(pi.sum(1), 1) and np.isfinite(pi).all() and pi.min() >= 0
     assert not pi[encode(b)[1] < 0].any()
     league = 'league' in selfplay
+    focus = np.zeros(len(groups), dtype=bool)
     counts = pi*selfplay['sims']*(4 if league else 1)
     assert np.allclose(counts, counts.round(), atol=1e-5)
     assert len(b) == selfplay['samples']
@@ -69,6 +70,11 @@ def audit(path):
         assert sum(bool(p) for p in prefixes) == selfplay['resumed_games']
         assert np.count_nonzero(np.array(selfplay['prefix_lengths'])[groups]) == selfplay['resumed_samples']
         state = initial_boards(prefixes)
+        if 'fork_comparisons' in selfplay:
+            from league import compare_forks, focus_indices
+            assert compare_forks(games, prefixes, areas, selfplay['sources'],
+                                 selfplay['fork_at']) == selfplay['fork_comparisons']
+            focus[focus_indices(selfplay, groups)] = True
         games = [g[len(p):] for g, p in zip(games, prefixes)]
         assert sum(map(len,games)) == selfplay['actions'] == selfplay['samples']
     clocks = np.full(len(games), selfplay['limit'])
@@ -76,7 +82,7 @@ def audit(path):
         clocks -= np.array([count_turns(p) for p in prefixes])
         frozen = Path(__file__).resolve().parents[1]/'models/G14.json'
         assert hashlib.sha256(frozen.read_bytes()).hexdigest() == selfplay['frozen']
-        assert np.all(clocks[np.array(selfplay['sources']) != 'stalled'] == 178)
+        assert np.all(clocks[~np.isin(selfplay['sources'], ['stalled','forks'])] == 178)
         for name, row in selfplay['league'].items():
             idx = np.flatnonzero(np.array(selfplay['sources']) == name)
             assert len(idx) == row['games']
@@ -91,6 +97,9 @@ def audit(path):
                         (training['games']-len(games)))
         assert not np.intersect1d(families[valid], families[~valid]).size
         assert valid[groups].sum() == training['validation']
+        if 'fork_comparisons' in selfplay:
+            assert focus[~valid[groups]].sum() == training['focus_actions']
+            assert (z[focus] == 1).all()
         for i, source in enumerate(families):
             if i != source:
                 assert clocks[i] == 90
@@ -123,10 +132,11 @@ def audit(path):
         chosen = pi[sl][np.arange(len(selection)), indices[done]]
         if league:
             won = z[sl] == 1
-            assert (chosen[won] >= .25).all()
+            mix = np.where(focus[sl][won], .75, .25).astype(np.float32)
+            assert (chosen[won] >= mix).all()
             visits = pi[sl].copy()
-            visits[won, indices[done][won]] -= .25
-            visits[won] /= .75
+            visits[won, indices[done][won]] -= mix
+            visits[won] /= 1-mix[:,None]
             visits *= selfplay['sims']
             assert np.allclose(visits, visits.round(), atol=1e-5)
         else:
