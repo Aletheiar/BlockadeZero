@@ -143,8 +143,23 @@ def next_plan(chosen, previous, style=0):
     return target, left-1, mode
 
 
+def route_targets(options, chosen, temperature=6.):
+    """Posterior move probabilities conditional on the prefix actually played."""
+    scores = np.array([r['score'] for r in options],dtype=float)
+    weights = np.exp(np.clip((scores-scores.max())/temperature,-60,0))
+    live = list(zip(options,weights))
+    for step,action in enumerate(chosen['moves']):
+        mass = {}
+        for route,weight in live:
+            move = route['moves'][step]
+            mass[move] = mass.get(move,0.)+float(weight)
+        total = sum(mass.values())
+        yield {m:v/total for m,v in mass.items()}
+        live = [(r,w) for r,w in live if r['moves'][step]==action and len(r['moves'])>step+1]
+
+
 def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', mode='puct',
-          prefixes=None, workers_count=4, extended=False, fork_size=0, strategy=None):
+          prefixes=None, workers_count=4, extended=False, fork_size=0, strategy=None, distill=False):
     if strategy is None:
         strategy = int(model.strategy)
     if games % 2 or games < 2:
@@ -169,6 +184,7 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', m
     if len(prefixes) != games or workers_count < 1:
         raise ValueError('invalid opening or worker count')
     records = [list(g) for g in prefixes]
+    teachers = [{} for _ in records]
     boards = initial_boards(records)
     turns = np.array([count_turns(g) for g in records])
     if turns.max() >= limit:
@@ -229,6 +245,10 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', m
                                 prior = None if forked else plans[player][i]
                                 direction = 1+int(i)//fork_size if forked else 0
                                 plans[player][i] = next_plan(choices[j],prior,direction)
+                        if distill and (player==0 or other is model):
+                            for j,i in enumerate(idx):
+                                for k,mass in enumerate(route_targets(replies[j],choices[j])):
+                                    teachers[i][str(len(records[i])+k)] = mass
                         decisions += len(choices)
                         reranked += sum(c is not group[0] for c, group in zip(choices, replies))
                         replies = [c['moves'] for c in choices]
@@ -268,6 +288,8 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', m
                                                          decisions=decisions)
     if fork_size:
         budget.update(fork_at=fork_at)
+    if distill:
+        budget['teachers'] = teachers
     if strategy >= 2:
         budget.update(followups=followups, switches=switches)
     return dict(seed=seed, mode=mode, limit=limit, games=games, extended=extended, strategy=strategy,

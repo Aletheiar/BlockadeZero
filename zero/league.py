@@ -75,8 +75,9 @@ def generate(out, parent, historical, seed, workers=6, extended=False, branches=
             ('historical', 'G14-browser', old, starts[76:]),
             ('stalled', 'G14-browser', None, None)]
     if stage:
+        extra = 8 if stage>=16 else 0
         schedule = [('g14','G14-browser',None,starts[:12]),
-                    ('self','G14-browser',model,starts[12:20]),
+                    ('self','G14-browser',model,starts[12:20]+starts[28:28+extra]),
                     ('lv3','LV3',None,starts[20:26]),
                     ('historical','G14-browser',old,starts[26:28]),
                     ('stalled','G14-browser',None,None)]
@@ -108,7 +109,8 @@ def generate(out, parent, historical, seed, workers=6, extended=False, branches=
             t = time.monotonic()
             data = arena(model, len(prefixes), 0, cfg['seed'], cfg['limit'], other=other,
                          baseline=opp, mode='hybrid', prefixes=prefixes, workers_count=workers,
-                         extended=extended, fork_size=fork_size, strategy=max(0,stage-13))
+                         extended=extended, fork_size=fork_size, strategy=max(0,stage-13),
+                         distill=stage>=16 and not fork_size)
             data.update(config=cfg, seconds=time.monotonic()-t)
             tmp = file.with_suffix('.tmp')
             tmp.write_text(json.dumps(data))
@@ -171,7 +173,7 @@ def compare_forks(games, starts, areas, sources, fork_at, horizon=1):
 
 
 def focus_indices(info, groups):
-    """Indices in the fresh sample window, excluding the prefix and all subsequent turns."""
+    """Select the branching player's actions in the chosen planning window."""
     selected = []
     for row in info['fork_comparisons']:
         if len(set(row['outcomes'])) < 2:
@@ -182,6 +184,27 @@ def focus_indices(info, groups):
                 steps = row['steps'][j] if 'steps' in row else range(len(path))
                 selected.extend(np.flatnonzero(groups == g)[start_at+np.array(steps)])
     return np.array(selected, dtype=int)
+
+
+def distillation(batches, starts, b, groups, z):
+    from core import encode, capped_target
+    teachers = [t for d in batches.values() for t in d.get('teachers',[{}]*d['games'])]
+    offset = list(map(len,starts))
+    ids = encode(b)[1]
+    target = np.zeros(ids.shape,np.float32)
+    for i,g in enumerate(groups):
+        row = teachers[g].get(str(offset[g]))
+        offset[g]+=1
+        if not row or z[i]==-1:
+            continue
+        slots = {int(m):j for j,m in enumerate(ids[i]) if m>=0}
+        for move,prob in row.items():
+            target[i,slots[int(move)]] += prob
+    used = target.sum(1)>0
+    assert np.allclose(target[used].sum(1),1)
+    # Low confidence on non-terminal trajectories. No imitation of losses.
+    weight = np.where(capped_target(z),.15,.45).astype(np.float32)*used
+    return target, weight
 
 
 def prepare(out, batches, parent, sims, seed, cost=1.5):
@@ -257,9 +280,17 @@ def prepare(out, batches, parent, sims, seed, cost=1.5):
         assert (z[focus] == 1).all()
         mix[focus] = .75
         print('distinct forks', len(info['fork_comparisons']), 'winning actions', len(focus), flush=True)
+    extra = {}
+    if cfg.get('stage',0)>=16:
+        target, weight = distillation(batches,starts,b,groups,z)
+        extra = dict(teacher=target,teacher_weight=weight,visits=np.rint(pi*sims).astype(np.uint16))
+        info['teacher_positions'] = int((weight>0).sum())
+        info['teacher_competing_moves'] = int(((target>0).sum(1)>1).sum())
     pi *= 1-mix[:,None]
     pi[np.arange(len(b)), actual] += mix
-    np.savez_compressed(out/'samples.npz', b=b, pi=pi, z=z, groups=groups, remaining=remaining)
+    if extra:
+        pi = pi*(1-weight[:,None])+target*weight[:,None]
+    np.savez_compressed(out/'samples.npz', b=b, pi=pi, z=z, groups=groups, remaining=remaining, **extra)
     (out/'selfplay.json').write_text(json.dumps(info,indent=2)+'\n')
     return info
 

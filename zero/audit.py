@@ -68,6 +68,18 @@ def audit(path):
     with np.load(path/'samples.npz') as f:
         b, pi, z, groups = [f[k] for k in ('b', 'pi', 'z', 'groups')]
         remaining = f['remaining'] if 'remaining' in f else None
+        distilled = 'teacher_positions' in selfplay
+        if distilled:
+            teacher, weight, raw = (f[k] for k in ('teacher','teacher_weight','visits'))
+            used = weight>0
+            assert used.sum() == selfplay['teacher_positions']
+            assert ((teacher>0).sum(1)>1).sum() == selfplay['teacher_competing_moves']
+            assert (teacher>=0).all() and np.allclose(teacher.sum(1),used)
+            assert np.allclose(weight,used*np.where(z == -selfplay['penalty'],.15,.45))
+            assert not used[z == -1].any()
+            assert not used[np.array(selfplay['sources'])[groups]=='forks'].any()
+            assert not teacher[encode(b)[1]<0].any() and not raw[encode(b)[1]<0].any()
+            assert (raw.sum(1)==selfplay['sims']).all()
     penalty = selfplay.get('penalty')
     if penalty is not None:
         assert penalty in TIMEOUT_COSTS and remaining is not None
@@ -80,7 +92,8 @@ def audit(path):
     league = 'league' in selfplay
     focus = np.zeros(len(groups), dtype=bool)
     counts = pi*selfplay['sims']*(4 if league else 1)
-    assert np.allclose(counts, counts.round(), atol=1e-5)
+    if not distilled:
+        assert np.allclose(counts, counts.round(), atol=1e-5)
     assert len(b) == selfplay['samples']
     state = start(len(games))
     if 'starts_sha256' in selfplay:
@@ -158,12 +171,19 @@ def audit(path):
         if league:
             won = z[sl] == 1
             mix = np.where(focus[sl][won], .75, .25).astype(np.float32)
-            assert (chosen[won] >= mix).all()
-            visits = pi[sl].copy()
-            visits[won, indices[done][won]] -= mix
-            visits[won] /= 1-mix[:,None]
-            visits *= selfplay['sims']
-            assert np.allclose(visits, visits.round(), atol=1e-5)
+            if distilled:
+                expected = raw[sl].astype(np.float32)/selfplay['sims']
+                expected[won] *= 1-mix[:,None]
+                expected[won,indices[done][won]] += mix
+                expected += weight[sl,None]*(teacher[sl]-expected)
+                assert np.allclose(expected,pi[sl],atol=1e-6)
+            else:
+                assert (chosen[won] >= mix).all()
+                visits = pi[sl].copy()
+                visits[won, indices[done][won]] -= mix
+                visits[won] /= 1-mix[:,None]
+                visits *= selfplay['sims']
+                assert np.allclose(visits, visits.round(), atol=1e-5)
         else:
             assert (chosen > 0).all()
         offset += len(selection)

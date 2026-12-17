@@ -225,6 +225,10 @@ def curriculum(model):
 
 
 def turn_ranking():
+    from arena import route_targets
+    options0 = [dict(moves=seq,score=0.) for seq in ([1,2,675],[1,16,675],[15,675])]
+    teacher = list(route_targets(options0,options0[0]))
+    assert teacher == [{1:2/3,15:1/3},{2:.5,16:.5},{675:1.}]
     def options():
         return [[dict(path=[1], score=1.), dict(path=[15], score=0.)],
                 [dict(path=[15, 30, 45, 60, 75], score=0.)]]
