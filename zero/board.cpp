@@ -378,3 +378,5 @@ API void stats(Tree *trees, int n, float *visits, float *sums) {
     }
 }
 API void release(Tree *trees) { delete[] trees; }
+
+#include "territory.inc"

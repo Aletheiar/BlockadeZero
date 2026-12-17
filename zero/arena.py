@@ -2,7 +2,7 @@
 import json
 import subprocess
 import numpy as np
-from core import ROOT, PENALTY, advance, encode, start
+from core import ROOT, PENALTY, advance, encode, start, territory
 from search import Predictor, search, previous_cells, initial_boards
 
 JS = str(ROOT / 'zero/reference.js')
@@ -28,7 +28,18 @@ def opening(seed):
     return moves
 
 
-def rank_turns(predictor, boards, groups, remaining, neural=True):
+def cut_scores(stats):
+    # Reach costs are lower bounds. A cut with a distant final gate can
+    # require several trips, during which the opponent can change sides.
+    edges, ours, theirs, near, rival, far = stats.T
+    margin = np.tanh((ours-theirs)/30)
+    reach = np.maximum(0,near-1)+edges
+    delay = np.maximum(0,far-1)+edges
+    access = np.clip((rival-near)/5,-1,1)
+    return (10*margin+2*access)/(1+delay/10)+4*margin*(reach<=5)
+
+
+def rank_turns(predictor, boards, groups, remaining, neural=True, strategy=0):
     """Rerank full-turn beam candidates with the trained AZ policy and value."""
     positions, actions, routes = [], [], []
     for i, options in enumerate(groups):
@@ -67,6 +78,15 @@ def rank_turns(predictor, boards, groups, remaining, neural=True):
             if remaining[i] == 1 and getattr(predictor, 'hybrid', False):
                 value = -getattr(predictor, 'cost', PENALTY)
             option['score'] += 3*float(logp[lo:hi].mean()) + 16*float(value)
+        if strategy:
+            active = [r for r in routes if remaining[r[3]] <= 140]
+            if active:
+                stats, gates = territory(np.array([positions[r[2]] for r in active]))
+                for j, (option, _, _, _) in enumerate(active):
+                    option['gates'] = gates[j]
+                    option['cut'] = stats[j]
+                for (option, _, _, _), bonus in zip(active,cut_scores(stats)):
+                    option['score'] += float(bonus)
     return [max(options, key=lambda z: z['score']) for options in groups]
 
 
@@ -96,7 +116,9 @@ def fork_choice(options, rank):
 
 
 def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', mode='puct',
-          prefixes=None, workers_count=4, extended=False, fork_size=0, strategy=0):
+          prefixes=None, workers_count=4, extended=False, fork_size=0, strategy=None):
+    if strategy is None:
+        strategy = int(model.strategy)
     if games % 2 or games < 2:
         raise ValueError('arena requires pairs')
     if baseline == 'G14':
@@ -151,7 +173,8 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', m
                     replies = [json.loads(workers[i % len(workers)].stdout.readline()) for i in idx]
                     if planning:
                         choices = rank_turns(predictor, boards[idx], replies, limit-turns[idx],
-                                             neural=mode == 'hybrid')
+                                             neural=mode == 'hybrid',
+                                             strategy=strategy if player==0 or other is model else int(other.strategy))
                         if fork_size:
                             for j, i in enumerate(idx):
                                 if fork_at[i] is not None:
@@ -199,7 +222,8 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', m
                                                          decisions=decisions)
     if fork_size:
         budget.update(fork_at=fork_at)
-    return dict(seed=seed, mode=mode, limit=limit, games=games, extended=extended, **counts, **budget,
+    return dict(seed=seed, mode=mode, limit=limit, games=games, extended=extended, strategy=strategy,
+                cost=first.cost, **counts, **budget,
                 opponent=baseline if other is None else 'parent',
                 areas=areas.tolist(), actions=records)
 

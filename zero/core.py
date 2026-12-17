@@ -24,7 +24,7 @@ IDENTITY_RISK = (0., 1., 0., 0., 0., 0., 0.)
 CACHE = ROOT / 'runs-zero'
 CACHE.mkdir(exist_ok=True)
 src = Path(__file__).with_name('board.cpp')
-digest = hashlib.sha256(src.read_bytes()).hexdigest()[:12]
+digest = hashlib.sha256(src.read_bytes()+src.with_name('territory.inc').read_bytes()).hexdigest()[:12]
 lib = CACHE / (digest + ('.dll' if sys.platform == 'win32' else '.so'))
 if not lib.exists():
     subprocess.run(['g++', '-std=c++17', '-O3', '-fopenmp', '-shared', str(src), '-o', str(lib)] +
@@ -65,6 +65,16 @@ def advance(b, moves):
     if bad != -1:
         raise ValueError(f'illegal action {moves[bad]} at {bad}')
     return indices
+
+
+def territory(b):
+    """Measure a minimum cut after a candidate turn, from its actor's side."""
+    assert b.shape == (len(b),231) and b.dtype == np.uint8 and not b[:,229].any()
+    out = np.empty((len(b),6),np.int32)
+    gates = np.zeros((len(b),675),np.uint8)
+    native.territory(len(b),ptr(b),ptr(out),ptr(gates))
+    assert (out[:,0]>0).all() and np.array_equal(out[:,0],gates.sum(1))
+    return out,gates
 
 
 class Residual(nn.Module):

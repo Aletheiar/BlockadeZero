@@ -251,7 +251,44 @@ def turn_ranking():
     assert rank_turns(score_after, b[:1], options()[:1], [1])[0]['path'] == [1]
 
 
+def verify_cuts(boards):
+    from core import territory
+    stats, gates = territory(boards)
+    for b, row, mask in zip(boards, stats, gates):
+        closed = b.copy()
+        for m in np.flatnonzero(mask):
+            u = (m-225)//2
+            d = 1+(m-225)%2
+            assert not closed[u] & (1 << d)
+            closed[u] |= 1 << d
+            closed[u+(1 if d==1 else 15)] |= 1 << (d^2)
+        def component(cell):
+            seen = {cell}
+            queue = [cell]
+            for u in queue:
+                for d, step in enumerate((-15,1,15,-1)):
+                    if not closed[u] & (1 << d) and u+step not in seen:
+                        seen.add(u+step)
+                        queue.append(u+step)
+            return seen
+        ours, theirs = (component(int(b[225+s])) for s in (b[227]^1,b[227]))
+        assert not (ours & theirs) and [len(ours),len(theirs)] == row[1:3].tolist()
+
+
 def league_checks():
+    from core import territory
+    bridge = start(1)
+    for row in range(15):
+        if row != 7:
+            u = row*15+6
+            bridge[0,u] |= 2
+            bridge[0,u+1] |= 8
+    bridge[0,225:227] = [110,114]
+    for t in (0,1):
+        bridge[0,227] = t
+        stats, gates = territory(bridge)
+        assert stats[0,:3].tolist() == ([1,120,105] if t==0 else [1,105,120])
+        assert np.flatnonzero(gates[0]).tolist() == [225+2*111]
     paths = openings(8, 721)
     assert paths == openings(8, 721)
     assert all(count_turns(p) == 2 and sum(m >= 225 for m in p) == 2 for p in paths)
@@ -302,6 +339,7 @@ if __name__ == '__main__':
     torch.set_num_threads(2)
     torch.manual_seed(12)
     b = rules()
+    verify_cuts(b)
     symmetry(b)
     backup()
     cutoffs()
