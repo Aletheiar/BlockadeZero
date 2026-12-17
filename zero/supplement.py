@@ -10,12 +10,22 @@ from core import ROOT, network, restore
 from league import sha
 
 
+SCHEDULE = {'G14-browser': {846271:12, 2840232:24, 451202:12},
+            'LV3': {846271:24, 2840232:24}}
+
+
 def evaluate(folder, dest, workers):
     model = network('cuda')
     restore(model, folder/'model.pt')
     digest = sha(folder/'model.pt')
     dest.mkdir(exist_ok=True, parents=True)
-    for opponent, seed, count in [('G14-browser',846271,12), ('G14-browser',451202,12), ('LV3',846271,24)]:
+    # AZ13-15 screened only 12 games per opponent. The LV3 batch must
+    # be extended to 24, retaining its original openings and colors.
+    small = folder.name in ('az13','az14','az15')
+    primary = {('G14-browser',846271)} if small else {(opp,2840232) for opp in SCHEDULE}
+    pending = [(opp,seed,n) for opp,seeds in SCHEDULE.items()
+               for seed,n in seeds.items() if (opp,seed) not in primary]
+    for opponent, seed, count in pending:
         path = dest / f'{folder.name}-hybrid-{opponent}-{seed}.json'
         if path.exists():
             cached = json.loads(path.read_text())
@@ -35,16 +45,21 @@ def report(folder, dest):
         data = dict(run[key],model=run['model'])
         opp = data['opponent']
         primary = dest / f"{folder.name}-hybrid-{opp}-{data['seed']}.json"
-        if primary.exists():
+        if data['games'] < SCHEDULE[opp][data['seed']]:
+            extended = json.loads(primary.read_text())
+            for field in ('actions','areas'):
+                assert extended[field][:data['games']] == data[field]
+        elif primary.exists():
             assert json.loads(primary.read_text()) == data
         else:
             with primary.open('x') as f:
                 f.write(json.dumps(data)+'\n')
         seen, counts, unique = set(), Counter(), Counter()
-        for seed in [846271,2840232]+([451202] if key=='G14' else []):
+        for seed,count in SCHEDULE[opp].items():
             path = dest / f'{folder.name}-hybrid-{opp}-{seed}.json'
             match = json.loads(path.read_text())
             assert match['seed'] == seed and match['opponent'] == opp
+            assert match['games'] == count
             assert match['limit'] == 180 and match['extended'] and match['mode']=='hybrid'
             all_results, fresh = check(path,run,seen)
             counts.update(all_results)

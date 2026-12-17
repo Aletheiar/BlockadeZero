@@ -70,7 +70,7 @@ def audit(path):
         remaining = f['remaining'] if 'remaining' in f else None
         distilled = 'teacher_positions' in selfplay
         if distilled:
-            teacher, weight, raw = (f[k] for k in ('teacher','teacher_weight','visits'))
+            teacher, weight, search_visits = (f[k] for k in ('teacher','teacher_weight','visits'))
             used = weight>0
             assert used.sum() == selfplay['teacher_positions']
             assert ((teacher>0).sum(1)>1).sum() == selfplay['teacher_competing_moves']
@@ -78,8 +78,9 @@ def audit(path):
             assert np.allclose(weight,used*np.where(z == -selfplay['penalty'],.15,.45))
             assert not used[z == -1].any()
             assert not used[np.array(selfplay['sources'])[groups]=='forks'].any()
-            assert not teacher[encode(b)[1]<0].any() and not raw[encode(b)[1]<0].any()
-            assert (raw.sum(1)==selfplay['sims']).all()
+            illegal = encode(b)[1]<0
+            assert not teacher[illegal].any() and not search_visits[illegal].any()
+            assert (search_visits.sum(1)==selfplay['sims']).all()
     penalty = selfplay.get('penalty')
     if penalty is not None:
         assert penalty in TIMEOUT_COSTS and remaining is not None
@@ -172,7 +173,7 @@ def audit(path):
             won = z[sl] == 1
             mix = np.where(focus[sl][won], .75, .25).astype(np.float32)
             if distilled:
-                expected = raw[sl].astype(np.float32)/selfplay['sims']
+                expected = search_visits[sl].astype(np.float32)/selfplay['sims']
                 expected[won] *= 1-mix[:,None]
                 expected[won,indices[done][won]] += mix
                 expected += weight[sl,None]*(teacher[sl]-expected)
