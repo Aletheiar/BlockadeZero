@@ -8,6 +8,8 @@
 
 [训练和复现说明](zero/README.md) · [各轮指标](zero/results) · [训练检查点](https://github.com/Aletheiar/BlockadeZero/releases) · [固定的 G14](models/G14.json)
 
+[AZ12 多分支续弈](zero/README.md#az12-多分支续弈)从 20 个训练中盘各尝试三条路线。按开局去重后，AZ12 对原版 LV3 为 43 胜 1 负，对 G14 为 2 胜 1 负 41 未决。相较 AZ11，对 LV3 的胜局增多，对 G14 的未决局也增多。该版本作为[实验检查点](https://github.com/Aletheiar/BlockadeZero/releases/tag/train-az12)发布。
+
 [AZ10](zero/results/az10.json) 和 [AZ11](zero/results/az11.json) 引入固定 G14、历史模型、原版 LV3 和中盘续弈，每轮用 100 局混合模式棋谱更新模型。在 AZ09 对 G14 剩 60 回合的 34 个局面上，AZ11 的未决概率预测均值为 89.9%，实际为 88.2%。[三批实战](zero/README.md#对固定-g14-的实战)按开局去重后，AZ11 对 G14 为 5 胜 4 负 35 未决，保留网页默认模型。
 
 [AZ09 混合模式](zero/README.md#az09-补充测试)在 180 回合上限下对原版 LV3 两批共 47 胜、1 未决，按开局去重后 43 胜、1 未决。逐步 PUCT 对 LV3 为 11 胜 11 负 2 平。混合模式对油猴版 G14 两批共 3 胜 3 负 30 未决，网页仍默认使用 G14。
