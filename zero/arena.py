@@ -115,6 +115,34 @@ def fork_choice(options, rank):
     return list(unique.values())[rank] if len(unique) >= 3 else None
 
 
+def sustain(options, plan):
+    """Prefer following an existing boundary while its territory stays favourable."""
+    if plan is None or len(options)<2 or 'cut' not in options[0]:
+        return
+    target, _, style = plan
+    for z in options:
+        width, ours, theirs, near, rival, _ = z['cut']
+        covered = sum(int(target[m]) for m in z['moves'] if 225 <= m < 675)
+        overlap = np.count_nonzero(z['gates'] & target)
+        if ours <= theirs or not (overlap or covered):
+            continue
+        # Distinct continuations stress construction or reaching the gate first.
+        build = (4., 8., 2.)[style]*min(2, covered)
+        race = (1., .5, 2.)[style]*np.clip(rival-near,-3,3)
+        z['score'] += float(build+race+3*overlap/width)
+
+
+def next_plan(chosen, previous, style=0):
+    if 'cut' not in chosen:
+        return None
+    if previous is None:
+        return chosen['gates'], 3, style
+    target, left, mode = previous
+    if left <= 1:
+        return None
+    return target, left-1, mode
+
+
 def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', mode='puct',
           prefixes=None, workers_count=4, extended=False, fork_size=0, strategy=None):
     if strategy is None:
@@ -128,6 +156,8 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', m
                       prefixes is None or prefixes[:fork_size] != prefixes[fork_size:]):
         raise ValueError('forks require two identical, even batches against G14')
     fork_at = [None]*games
+    plans = [[None]*games for _ in range(2)]
+    followups = switches = 0
     reranked = decisions = 0
     if other is None and baseline in ('LV3', 'G14-original'):
         subprocess.run(['node', '-e', "if(!require('./az/game').engine.playLevel) "
@@ -172,9 +202,19 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', m
                         print(json.dumps(req), file=proc.stdin, flush=True)
                     replies = [json.loads(workers[i % len(workers)].stdout.readline()) for i in idx]
                     if planning:
+                        style = strategy if player==0 or other is model else int(other.strategy)
                         choices = rank_turns(predictor, boards[idx], replies, limit-turns[idx],
                                              neural=mode == 'hybrid',
-                                             strategy=strategy if player==0 or other is model else int(other.strategy))
+                                             strategy=style)
+                        if style >= 2:
+                            for j,i in enumerate(idx):
+                                plan = plans[player][i]
+                                if plan is not None:
+                                    followups += 1
+                                    sustain(replies[j],plan)
+                                    best = max(replies[j],key=lambda z:z['score'])
+                                    switches += int(best is not choices[j])
+                                    choices[j] = best
                         if fork_size:
                             for j, i in enumerate(idx):
                                 if fork_at[i] is not None:
@@ -183,6 +223,12 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', m
                                 if alt is not None:
                                     choices[j] = alt
                                     fork_at[i] = len(records[i])
+                        if style >= 2:
+                            for j,i in enumerate(idx):
+                                forked = fork_size and fork_at[i] == len(records[i])
+                                prior = None if forked else plans[player][i]
+                                direction = 1+int(i)//fork_size if forked else 0
+                                plans[player][i] = next_plan(choices[j],prior,direction)
                         decisions += len(choices)
                         reranked += sum(c is not group[0] for c, group in zip(choices, replies))
                         replies = [c['moves'] for c in choices]
@@ -222,6 +268,8 @@ def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', m
                                                          decisions=decisions)
     if fork_size:
         budget.update(fork_at=fork_at)
+    if strategy >= 2:
+        budget.update(followups=followups, switches=switches)
     return dict(seed=seed, mode=mode, limit=limit, games=games, extended=extended, strategy=strategy,
                 cost=first.cost, **counts, **budget,
                 opponent=baseline if other is None else 'parent',

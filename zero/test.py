@@ -276,6 +276,8 @@ def verify_cuts(boards):
 
 
 def league_checks():
+    from league import friendly_steps
+    assert friendly_steps([675,1,675,1,2,3,4,5,675,1],2) == [0,3,4,5,6,7]
     from core import territory
     bridge = start(1)
     for row in range(15):
@@ -322,7 +324,9 @@ def league_checks():
         [[225,226,675],[226,225,675],[1,675],[15,675]])]
     assert fork_choice(candidates,1) is candidates[2]
     assert fork_choice(candidates[:3],1) is None
+    model.strategy.fill_(2)
     base = arena(model,2,0,812,8,mode='hybrid',prefixes=paths[:2],extended=True)
+    assert base['followups']>0
     alt = arena(model,4,0,812,8,mode='hybrid',prefixes=paths[:2]*2,extended=True,fork_size=2)
     rows = compare_forks(base['actions']+alt['actions'],paths[:2]*3,base['areas']+alt['areas'],
                          ['stalled']*2+['forks']*4,alt['fork_at'])

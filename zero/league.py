@@ -119,7 +119,23 @@ def generate(out, parent, historical, seed, workers=6, extended=False, branches=
     return batches
 
 
-def compare_forks(games, starts, areas, sources, fork_at):
+def friendly_steps(actions, turns):
+    """Offsets belonging to the branching player only, including early turn endings."""
+    steps = []
+    turn = ap = 0
+    for k,m in enumerate(actions):
+        if turn == 2*turns:
+            break
+        if turn%2 == 0:
+            steps.append(k)
+        ap += 1
+        if m == 675 or ap == 5:
+            turn += 1
+            ap = 0
+    return steps
+
+
+def compare_forks(games, starts, areas, sources, fork_at, horizon=1):
     """Check the common prefix, then identify turns that won against weaker alternatives."""
     base = [i for i,s in enumerate(sources) if s == 'stalled']
     forks = [i for i,s in enumerate(sources) if s == 'forks']
@@ -149,6 +165,8 @@ def compare_forks(games, starts, areas, sources, fork_at):
             results.append('capped' if not a else 'win' if a>b else 'loss' if a<b else 'draw')
         assert len(boards) == 3
         rows.append(dict(games=line, offset=at, moves=paths, outcomes=results))
+        if horizon>1:
+            rows[-1]['steps']=[friendly_steps(games[k][at:],horizon) for k in line]
     return rows
 
 
@@ -158,10 +176,11 @@ def focus_indices(info, groups):
     for row in info['fork_comparisons']:
         if len(set(row['outcomes'])) < 2:
             continue
-        for g, path, outcome in zip(row['games'], row['moves'], row['outcomes']):
+        for j,(g,path,outcome) in enumerate(zip(row['games'], row['moves'], row['outcomes'])):
             if outcome == 'win':
                 start_at = row['offset']-info['prefix_lengths'][g]
-                selected.extend(np.flatnonzero(groups == g)[start_at:start_at+len(path)])
+                steps = row['steps'][j] if 'steps' in row else range(len(path))
+                selected.extend(np.flatnonzero(groups == g)[start_at+np.array(steps)])
     return np.array(selected, dtype=int)
 
 
@@ -176,6 +195,8 @@ def prepare(out, batches, parent, sims, seed, cost=1.5):
         cfg = data['config']
         n = data['games']
         summaries[name] = {k:data[k] for k in ('games','seed','seconds','wins','losses','capped','draws')}
+        if 'followups' in data:
+            summaries[name].update(followups=data['followups'],switches=data['switches'])
         families.extend(cfg['source'] or range(len(games), len(games)+n))
         sources.extend([name]*n)
         games.extend(data['actions'])
@@ -230,7 +251,8 @@ def prepare(out, batches, parent, sims, seed, cost=1.5):
                 reanalysis_seconds=time.monotonic()-t, seconds=sum(r['seconds'] for r in batches.values())+time.monotonic()-t)
     if 'forks' in batches:
         info['fork_at'] = batches['forks']['fork_at']
-        info['fork_comparisons'] = compare_forks(games, starts, areas, sources, info['fork_at'])
+        info['horizon'] = 4 if cfg.get('stage',0)>=15 else 1
+        info['fork_comparisons'] = compare_forks(games, starts, areas, sources, info['fork_at'],info['horizon'])
         focus = focus_indices(info, groups)
         assert (z[focus] == 1).all()
         mix[focus] = .75

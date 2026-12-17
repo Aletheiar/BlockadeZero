@@ -98,7 +98,7 @@ def audit(path):
         if 'fork_comparisons' in selfplay:
             from league import compare_forks, focus_indices
             assert compare_forks(games, prefixes, areas, selfplay['sources'],
-                                 selfplay['fork_at']) == selfplay['fork_comparisons']
+                                 selfplay['fork_at'], selfplay.get('horizon',1)) == selfplay['fork_comparisons']
             focus[focus_indices(selfplay, groups)] = True
         games = [g[len(p):] for g, p in zip(games, prefixes)]
         assert sum(map(len,games)) == selfplay['actions'] == selfplay['samples']
