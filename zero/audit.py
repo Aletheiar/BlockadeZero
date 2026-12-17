@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from arena import count_turns, opening, verify
-from core import advance, encode, start
+from core import TIMEOUT_COSTS, advance, encode, start
 from search import initial_boards
 
 
@@ -15,12 +15,37 @@ def audit(path):
     if report.exists():
         for name, sha in json.loads(report.read_text())['sha256'].items():
             f = path / name
+            if not f.exists() and (path/'diagnostics'/name).is_file():
+                f = path/'diagnostics'/name
             if name == 'warm.pt' and not f.exists():
                 f = path.parent/name
             if hashlib.sha256(f.read_bytes()).hexdigest() != sha:
                 raise ValueError(f'checksum mismatch: {f}')
     result = json.loads((path/'result.json').read_text())
     selfplay = result['selfplay']
+    if 'diagnostics' in result:
+        from diagnostics import summary
+        from league import openings
+        d = result['diagnostics']
+        src = json.loads((Path(__file__).parent/'results/az12-hybrid-G14-browser-2840232.json').read_text())
+        starts = [p for p in openings(6,603013) for _ in range(2)]
+        assert d['selected'] == selfplay['penalty']
+        for name in ['continuation']+['cost-'+s for s in d['cost_trials']]:
+            f = path/(name+'.json')
+            if not f.exists():
+                f = path/'diagnostics'/f.name
+            data = json.loads(f.read_text())
+            prefixes = src['actions'][:12] if name == 'continuation' else starts
+            assert len(data['actions']) == len(data['areas']) == len(prefixes)
+            assert all(p == g[:len(p)] for p,g in zip(prefixes,data['actions']))
+            assert data['parent'] == result['parent']
+            verify(data['actions'],data['areas'])
+            if name == 'continuation':
+                for t,row in d['continuation'].items():
+                    assert summary(data,int(t)) == row
+            else:
+                assert data['cost'] == float(name[5:])
+                assert summary(data,180) == d['cost_trials'][name[5:]]
     games = json.loads((path/'games.json').read_text())
     areas = np.array(selfplay['areas'])
     assert verify(games, areas.tolist()) == result['verified']
@@ -45,7 +70,7 @@ def audit(path):
         remaining = f['remaining'] if 'remaining' in f else None
     penalty = selfplay.get('penalty')
     if penalty is not None:
-        assert penalty > 1 and remaining is not None
+        assert penalty in TIMEOUT_COSTS and remaining is not None
         assert (z == -penalty).sum() == selfplay['capped_samples']
     if 'draw_cost' in selfplay:
         assert 0 < selfplay['draw_cost'] < 1

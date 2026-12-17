@@ -12,6 +12,7 @@ native.begin_search.restype = ct.c_void_p
 
 class Predictor:
     def __init__(self, model, hybrid=False, lv3=False):
+        self.cost = float(getattr(model, 'cost', PENALTY))
         self.lv3 = lv3
         self.hybrid = hybrid and not torch.equal(model.hybrid_risk, model.hybrid_risk.new_tensor(IDENTITY_RISK))
         self.device = next(model.parameters()).device
@@ -33,7 +34,7 @@ class Predictor:
         risk = logit.float().sigmoid()
         draw = (1-risk)*draw_logit.float().sigmoid()
         signed = (1-risk-draw)*v
-        shared = PENALTY*risk + DRAW_COST*draw
+        shared = self.cost*risk + DRAW_COST*draw
         return torch.cat((p.float(), signed[:, None], shared[:, None]), 1)
 
     @torch.no_grad()
@@ -81,7 +82,7 @@ def search(b, predictor, sims, rng=None, cpuct=1.6, previous=None, remaining=Non
     trees = ct.c_void_p(native.begin_search(n, sims, ptr(b), ptr(pred),
                                            None if noise is None else ptr(noise),
                                            None if previous is None else ptr(previous),
-                                           ptr(left), ct.c_float(PENALTY), ct.c_float(DRAW_COST)))
+                                           ptr(left), ct.c_float(getattr(predictor, 'cost', PENALTY)), ct.c_float(DRAW_COST)))
     visits = np.empty((n, 21), np.float32)
     sums = np.empty_like(visits)
     try:
@@ -153,7 +154,7 @@ def selfplay(model, games, sims, seed, limit, prefixes=None):
     finished = areas[groups, 0] > 0
     z = np.sign(areas[:, 0] - areas[:, 1])[groups]*(1 - 2*b[:, 227].astype(np.int32))
     info = dict(games=games, completed=int((areas[:, 0] > 0).sum()), actions=steps,
-                samples=len(b), penalty=PENALTY, draw_cost=DRAW_COST,
+                samples=len(b), penalty=predictor.cost, draw_cost=DRAW_COST,
                 capped_samples=int((~finished).sum()), draw_samples=int((finished & (z == 0)).sum()),
                 seconds=time.monotonic()-t, sims=sims, seed=seed,
                 limit=limit, temperature=1, areas=areas.tolist())
@@ -161,5 +162,5 @@ def selfplay(model, games, sims, seed, limit, prefixes=None):
         info.update(prefix_lengths=prefix_lengths, prefix_actions=sum(prefix_lengths),
                     resumed_games=sum(k > 0 for k in prefix_lengths),
                     resumed_samples=int(np.count_nonzero(np.array(prefix_lengths)[groups])))
-    z = np.where(finished, np.where(z == 0, -DRAW_COST, z), -PENALTY).astype(np.float32)
+    z = np.where(finished, np.where(z == 0, -DRAW_COST, z), -predictor.cost).astype(np.float32)
     return (b, pi, z, groups, remaining), info, records

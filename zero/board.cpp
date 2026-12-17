@@ -235,7 +235,7 @@ struct Node {
     int win = -1;
 
     // A proved one-action win needs no further exploration at the root.
-    void solve(const Board &b, int previous, bool last_action) {
+    void solve(const Board &b, int previous, bool last_action, float penalty) {
         win = b.locked_draw();
         if (win >= 0) return;
         win = b.capture(previous);
@@ -248,9 +248,9 @@ struct Node {
             if (!next.area[0]) continue;
             int diff = next.area[b.t] - next.area[b.t^1];
             if (diff > 0) { win = i; break; }
-            // Any separation, including a loss, beats an unresolved cutoff.
+            // With a mild cutoff cost the option of passing dominates a loss.
             int score = diff == 0 ? 0 : -1;
-            if (last_action && score > best) { win = i; best = score; }
+            if (last_action && score > best && score > -penalty) { win = i; best = score; }
         }
     }
 
@@ -331,7 +331,7 @@ API Tree *begin_search(int n, int sims, const Board *boards, const float *pred,
         tree.nodes.reserve(sims+1);
         tree.nodes.emplace_back().expand(tree.root, pred+i*(A+2), noise ? noise+i*A : nullptr,
                                          previous ? previous[i] : -1);
-        tree.nodes.front().solve(tree.root, previous ? previous[i] : -1, tree.turns == 1 && tree.root.ap == 1);
+        tree.nodes.front().solve(tree.root, previous ? previous[i] : -1, tree.turns == 1 && tree.root.ap == 1, penalty);
     }
     return trees;
 }

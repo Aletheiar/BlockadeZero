@@ -58,7 +58,7 @@ def stalled(games, count):
     return [(i, g) for _, i, g in sorted(pool)[:count]]
 
 
-def generate(out, parent, historical, seed, workers=6, extended=False, branches=False):
+def generate(out, parent, historical, seed, workers=6, extended=False, branches=False, stage=0):
     out.mkdir(parents=True, exist_ok=True)
     print(torch.cuda.get_device_name(), flush=True)
     model = network('cuda')
@@ -74,13 +74,19 @@ def generate(out, parent, historical, seed, workers=6, extended=False, branches=
             ('lv3', 'LV3', None, starts[70:76]),
             ('historical', 'G14-browser', old, starts[76:]),
             ('stalled', 'G14-browser', None, None)]
+    if stage:
+        schedule = [('g14','G14-browser',None,starts[:12]),
+                    ('self','G14-browser',model,starts[12:20]),
+                    ('lv3','LV3',None,starts[20:26]),
+                    ('historical','G14-browser',old,starts[26:28]),
+                    ('stalled','G14-browser',None,None)]
     if branches:
         schedule.append(('forks', 'G14-browser', None, None))
     for index, (name, opp, other, prefixes) in enumerate(schedule):
         source = []
         fork_size = 0
         if prefixes is None:
-            source, prefixes = map(list, zip(*stalled(batches['g14']['actions'], 20)))
+            source, prefixes = map(list, zip(*stalled(batches['g14']['actions'], 8 if stage else 20)))
             if name == 'forks':
                 fork_size = len(prefixes)
                 source, prefixes = source*2, prefixes*2
@@ -90,6 +96,8 @@ def generate(out, parent, historical, seed, workers=6, extended=False, branches=
             cfg.update(seed=batches['stalled']['seed'], fork_size=fork_size)
         if extended:
             cfg['extended'] = True
+        if stage:
+            cfg['stage'] = stage
         file = out/(name+'.json')
         if file.exists():
             data = json.loads(file.read_text())
@@ -100,7 +108,7 @@ def generate(out, parent, historical, seed, workers=6, extended=False, branches=
             t = time.monotonic()
             data = arena(model, len(prefixes), 0, cfg['seed'], cfg['limit'], other=other,
                          baseline=opp, mode='hybrid', prefixes=prefixes, workers_count=workers,
-                         extended=extended, fork_size=fork_size)
+                         extended=extended, fork_size=fork_size, strategy=max(0,stage-13))
             data.update(config=cfg, seconds=time.monotonic()-t)
             tmp = file.with_suffix('.tmp')
             tmp.write_text(json.dumps(data))
@@ -157,9 +165,10 @@ def focus_indices(info, groups):
     return np.array(selected, dtype=int)
 
 
-def prepare(out, batches, parent, sims, seed):
+def prepare(out, batches, parent, sims, seed, cost=1.5):
     """Re-search both sides with PUCT. Never copy the losing or capped policy."""
-    from core import PENALTY, DRAW_COST
+    from core import TIMEOUT_COSTS, DRAW_COST
+    assert cost in TIMEOUT_COSTS
     from search import initial_boards, Predictor, search, previous_cells
     games, starts, areas, sources, families = [], [], [], [], []
     summaries = {}
@@ -196,10 +205,11 @@ def prepare(out, batches, parent, sims, seed):
     b, groups, previous, remaining, actual = map(np.concatenate, zip(*rows))
     a = np.array(areas)
     diff = np.sign(a[:,0]-a[:,1])[groups]*(1-2*b[:,227].astype(int))
-    z = np.where(a[groups,0]==0, -PENALTY, np.where(diff==0, -DRAW_COST, diff)).astype(np.float32)
+    z = np.where(a[groups,0]==0, -cost, np.where(diff==0, -DRAW_COST, diff)).astype(np.float32)
     print('GPU PUCT reanalysis', len(b), 'positions', sims, 'simulations', flush=True)
     model = network('cuda')
     restore(model, parent)
+    model.cost.fill_(cost)
     predictor = Predictor(model)
     pi = np.empty((len(b),21), np.float32)
     t = time.monotonic()
@@ -211,11 +221,11 @@ def prepare(out, batches, parent, sims, seed):
     # Distil successful full turns alongside the visit distribution.
     mix = np.where(z == 1, .25, 0).astype(np.float32)
     info = dict(games=n, areas=areas, completed=int((a[:,0]>0).sum()), samples=len(b), actions=len(b),
-                sims=sims, penalty=PENALTY, draw_cost=DRAW_COST, limit=180, seed=seed,
+                sims=sims, penalty=cost, draw_cost=DRAW_COST, limit=180, seed=seed,
                 parent=sha(parent), historical=cfg['historical'], frozen=cfg['frozen'],
                 starts_sha256=hashlib.sha256(raw).hexdigest(), prefix_lengths=list(map(len,starts)),
                 prefix_actions=sum(map(len,starts)), resumed_games=n, resumed_samples=len(b),
-                capped_samples=int((z < -1).sum()), draw_samples=int((z == -DRAW_COST).sum()),
+                capped_samples=int((z == -cost).sum()), draw_samples=int((z == -DRAW_COST).sum()),
                 sources=sources, families=families, league=summaries,
                 reanalysis_seconds=time.monotonic()-t, seconds=sum(r['seconds'] for r in batches.values())+time.monotonic()-t)
     if 'forks' in batches:

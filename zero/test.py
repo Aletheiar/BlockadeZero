@@ -132,6 +132,13 @@ def cutoffs():
     ids, pi, sums = search(b, passing, 3, remaining=[1])
     # Sealing ourselves in loses (-1), still preferable to a timeout (-1.5).
     assert ids[0, 6] == 226 and pi[0, 6] == 1 and sums[0, 6] == -3
+    from core import capped_target
+    assert capped_target(np.array([-1.5,-1,-.5,-.3,-.1,1],np.float32)).tolist() == [True,False,True,True,False,False]
+    for cost in (.3,.5):
+        passing.cost = cost
+        _, pi, sums = search(b,passing,3,remaining=[1])
+        assert pi[0,20] == 1 and np.isclose(sums[0,20], -3*cost)
+    del passing.cost
     b = start(2)
     b[:, 226] = 1
     for m in [226, 228, 227]:

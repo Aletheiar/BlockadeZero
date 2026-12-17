@@ -3,7 +3,7 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
-from core import advance, encode, risk_features, start
+from core import advance, capped_target, encode, risk_features, start
 
 
 @torch.no_grad()
@@ -32,7 +32,7 @@ def calibrate(model, data, holdout, lv3_groups=None):
     if lv3_groups is not None:
         indicator = torch.as_tensor(np.isin(groups[use], lv3_groups), device=x.device)
         x = torch.cat((x, indicator.float()[:,None]), 1)
-    y = torch.as_tensor(z[use] < -1, device=x.device, dtype=torch.float32)
+    y = torch.as_tensor(capped_target(z[use]), device=x.device, dtype=torch.float32)
     test = torch.as_tensor(np.isin(groups[use], holdout), device=x.device)
     # Fit on training games only. Standardize before ridge regularization.
     train = x[~test]

@@ -12,6 +12,14 @@ from torch import nn
 ROOT = Path(__file__).resolve().parents[1]
 PENALTY = 1.5
 DRAW_COST = .1
+TIMEOUT_COSTS = (.3, .5, PENALTY)
+
+
+def capped_target(z):
+    # Works for both numpy replay arrays and torch tensors. A loss is -1.
+    return (z < -DRAW_COST) & (z != -1)
+
+
 IDENTITY_RISK = (0., 1., 0., 0., 0., 0., 0.)
 CACHE = ROOT / 'runs-zero'
 CACHE.mkdir(exist_ok=True)
@@ -92,6 +100,8 @@ class Network(nn.Module):
         # fitted separately on full-turn games, not on exploratory PUCT labels.
         self.register_buffer('hybrid_risk', torch.tensor(IDENTITY_RISK))
         self.register_buffer('lv3_offset', torch.zeros(()))
+        self.register_buffer('cost', torch.tensor(PENALTY, dtype=torch.float64))
+        self.register_buffer('strategy', torch.tensor(0))
 
     def forward(self, x, left):
         x = x.permute(0, 3, 1, 2).to(self.body[0].weight.dtype) / 255.
@@ -108,6 +118,8 @@ def restore(model, path):
     state = torch.load(path, weights_only=True, map_location='cpu')
     state.setdefault('hybrid_risk', torch.tensor(IDENTITY_RISK))
     state.setdefault('lv3_offset', torch.zeros(()))
+    state.setdefault('cost', torch.tensor(PENALTY, dtype=torch.float64))
+    state.setdefault('strategy', torch.tensor(0))
     for head in ('timeout.', 'draw.'):
         if not any(k.startswith(head) for k in state):
             state.update({k:v for k,v in model.state_dict().items() if k.startswith(head)})

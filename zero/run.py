@@ -67,7 +67,7 @@ def run(args):
         generate(parent, out, parent_hash, **params, starts=args.starts)
     info = json.loads((out/'selfplay.json').read_text())
     if (any(info[k] != v for k, v in params.items()) or info['parent'] != parent_hash
-            or info.get('penalty') != PENALTY or info.get('draw_cost') != DRAW_COST
+            or info.get('penalty') != float(parent.cost) or info.get('draw_cost') != DRAW_COST
             or info.get('starts_sha256') != (sha(args.starts) if args.starts else None)):
         raise ValueError('self-play configuration mismatch')
     checked = verify(json.loads((out/'games.json').read_text()), info['areas'])

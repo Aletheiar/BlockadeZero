@@ -8,7 +8,7 @@ import numpy as np
 import torch
 from torch.nn import functional as fn
 
-from core import CACHE, ROOT, DRAW_COST, PENALTY, advance, encode, network, start, transform
+from core import CACHE, ROOT, DRAW_COST, PENALTY, TIMEOUT_COSTS, capped_target, advance, encode, network, start, transform
 
 
 def demonstrations(paths):
@@ -44,7 +44,7 @@ def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False,
     b, pi, z, groups, remaining = data
     x, ids = encode(b)
     assert np.isfinite(pi).all() and np.allclose(pi.sum(1), 1) and not pi[ids < 0].any()
-    assert np.isin(z, np.array([-PENALTY, -1, -DRAW_COST, 1], np.float32)).all() and remaining.min() > 0
+    assert np.isin(z, np.array([-c for c in TIMEOUT_COSTS]+[-1,-DRAW_COST,1],np.float32)).all() and remaining.min() > 0
     left = torch.as_tensor(remaining, device=device)
     x, pi, mask, z = [torch.as_tensor(a, device=device) for a in (x, pi, ids < 0, z)]
     rng = np.random.default_rng(seed)
@@ -55,7 +55,7 @@ def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False,
     eligible = games if fresh_games is None else games[games >= groups.max()+1-fresh_games]
     holdout = eligible[:max(1, len(eligible)//10)].copy()
     if fresh_games is not None:
-        capped = np.intersect1d(eligible, np.unique(groups[z.cpu().numpy() < -1]))
+        capped = np.intersect1d(eligible, np.unique(groups[capped_target(z.cpu().numpy())]))
         if len(capped) >= 2 and not np.isin(holdout, capped).any():
             holdout[-1] = rng.choice(capped)
     if validation is not None:
@@ -88,7 +88,7 @@ def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False,
         with torch.autocast('cuda', dtype=torch.bfloat16, enabled=device.type=='cuda'):
             logits, value, risk, draw = model(xx, left[idx])
         logp = fn.log_softmax(logits.float().masked_fill(illegal, -1.e9), dim=1)
-        capped = z[idx] < -1
+        capped = capped_target(z[idx])
         drawn = z[idx] == -DRAW_COST
         outcome = ((value.float()-z[idx]).square() * ~(capped | drawn)).mean()
         risk_loss = fn.binary_cross_entropy_with_logits(risk.float(), capped.float(), reduction='none')
@@ -110,7 +110,7 @@ def fit(model, data, epochs, batch, lr, seed, opt_state=None, policy_only=False,
 
     t = time.monotonic()
     info = dict(games=len(games), train=len(train), validation=len(test), before=evaluate(), epochs=[],
-                validation_games=holdout.tolist(), validation_capped_samples=int((z[test] < -1).sum()))
+                validation_games=holdout.tolist(), validation_capped_samples=int(capped_target(z[test]).sum()))
     if focus is not None:
         info.update(focus_actions=len(focus), focus_weight=16)
     print('training', info, flush=True)

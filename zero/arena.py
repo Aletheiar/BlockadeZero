@@ -65,7 +65,7 @@ def rank_turns(predictor, boards, groups, remaining, neural=True):
             # Signed value is for the opponent. Draw and timeout costs are shared.
             value = -pred[hi, 21] - pred[hi, 22]
             if remaining[i] == 1 and getattr(predictor, 'hybrid', False):
-                value = -PENALTY
+                value = -getattr(predictor, 'cost', PENALTY)
             option['score'] += 3*float(logp[lo:hi].mean()) + 16*float(value)
     return [max(options, key=lambda z: z['score']) for options in groups]
 
@@ -96,7 +96,7 @@ def fork_choice(options, rank):
 
 
 def arena(model, games, sims, seed, limit, other=None, baseline='G14-browser', mode='puct',
-          prefixes=None, workers_count=4, extended=False, fork_size=0):
+          prefixes=None, workers_count=4, extended=False, fork_size=0, strategy=0):
     if games % 2 or games < 2:
         raise ValueError('arena requires pairs')
     if baseline == 'G14':
